@@ -1,4 +1,9 @@
-import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -34,7 +39,13 @@ const suite = hasLiveBackend ? describe : describe.skip;
 const DECLARED_BYTES = 1024; // comfortably under the server's 1 MB ceiling
 const OVERSIZED_BYTES = 2 * 1024 * 1024;
 
-type Presign = { fileId: string; objectKey: string; uploadUrl: string };
+type Presign = {
+  fileId: string;
+  objectKey: string;
+  uploadUrl: string;
+  uploadReservation: string;
+  declaredSize: number;
+};
 
 async function presign(
   contractId: string,
@@ -57,7 +68,7 @@ async function presign(
     throw new Error(`presign failed: ${response.status} ${await response.text()}`);
   }
 
-  return (await response.json()) as Presign;
+  return { ...(await response.json()), declaredSize: fileSize } as Presign;
 }
 
 async function completeViaProbe(
@@ -71,9 +82,10 @@ async function completeViaProbe(
       contractId: input.contractId,
       fileId: input.fileId,
       objectKey: input.objectKey,
+      uploadReservation: input.uploadReservation,
       filename: input.filename,
       mimeType: "application/pdf",
-      fileSize: DECLARED_BYTES,
+      fileSize: input.declaredSize,
     }),
   });
 
@@ -132,17 +144,12 @@ suite("M8 hardening — the real upload size is enforced", () => {
 
   it("rejects an oversized upload with 422 AND removes the object from R2", async () => {
     const filename = "oversized.pdf";
-    // Declared at 1 KB so the presign accepts it — which is precisely the hole:
-    // the signature fixes the key and the content type, never a maximum length.
+    // An admin fixture bypasses the signed PUT to exercise the independent HEAD check.
     const signed = await presign(contract.contractId, filename, DECLARED_BYTES, orgA.cookie);
 
     const body = Buffer.alloc(OVERSIZED_BYTES, 0x20);
-    const put = await fetch(signed.uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "application/pdf" },
-      body,
-    });
-    expect(put.status, "R2 itself has no reason to refuse the PUT").toBe(200);
+    await r2Client().send(new PutObjectCommand({ Bucket: bucketName(), Key: signed.objectKey,
+      Body: body, ContentType: "application/pdf" }));
 
     // The bytes are really there — this is the state the old code accepted.
     const beforeHead = await r2Client().send(
@@ -175,23 +182,16 @@ suite("M8 hardening — the real upload size is enforced", () => {
     ).rejects.toMatchObject({ name: "NotFound" });
   }, 180_000);
 
-  it("rejects the oversized upload even when the client under-reports nothing", async () => {
-    // Same case through a different door: presign with an honest-looking size,
-    // then hand `completeUpload` a declared size that matches the lie.
+  it("binds the signed PUT URL to the declared content length", async () => {
     const filename = "oversized-declared-small.pdf";
     const signed = await presign(contract.contractId, filename, 512, orgA.cookie);
 
-    await fetch(signed.uploadUrl, {
+    const put = await fetch(signed.uploadUrl, {
       method: "PUT",
       headers: { "Content-Type": "application/pdf" },
       body: Buffer.alloc(OVERSIZED_BYTES, 0x20),
     });
-
-    const completed = await completeViaProbe(
-      { ...signed, contractId: contract.contractId, filename },
-      orgA.cookie,
-    );
-    expect(completed.status).toBe(422);
+    expect(put.status).toBe(403);
 
     await expect(
       r2Client().send(
@@ -205,11 +205,8 @@ suite("M8 hardening — the real upload size is enforced", () => {
     const filename = "size-recorded.pdf";
     const signed = await presign(contract.contractId, filename, 300, orgA.cookie);
 
-    await fetch(signed.uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "application/pdf" },
-      body: Buffer.alloc(700, 0x20),
-    });
+    await r2Client().send(new PutObjectCommand({ Bucket: bucketName(), Key: signed.objectKey,
+      Body: Buffer.alloc(700, 0x20), ContentType: "application/pdf" }));
 
     const completed = await completeViaProbe(
       { ...signed, contractId: contract.contractId, filename },
@@ -219,12 +216,68 @@ suite("M8 hardening — the real upload size is enforced", () => {
 
     const { data } = await admin
       .from("contract_files")
-      .select("file_size")
+      .select("file_size, object_key")
       .eq("id", signed.fileId)
       .maybeSingle();
     expect(data?.file_size).toBe(700);
+    expect(String(data?.object_key ?? "").startsWith("contracts/")).toBe(true);
 
     await admin.from("contract_files").delete().eq("id", signed.fileId);
+    if (data?.object_key) {
+      await r2Client().send(
+        new DeleteObjectCommand({ Bucket: bucketName(), Key: data.object_key }),
+      );
+    }
+  }, 120_000);
+
+  it("A03: prevents overwriting a persisted contract file by replaying its still-valid presigned PUT URL", async () => {
+    const filename = "immutable-after-complete.pdf";
+    const originalBytes = Buffer.from("%PDF-1.4\n%ORIGINAL-BYTES!\n%%EOF\n", "latin1");
+    const overwriteBytes = Buffer.from("%PDF-1.4\n%OVERWRITTEN-BAD\n%%EOF\n", "latin1");
+    expect(overwriteBytes.length).toBe(originalBytes.length);
+
+    const signed = await presign(contract.contractId, filename, originalBytes.length, orgA.cookie);
+    expect(signed.objectKey.startsWith("uploads-staging/")).toBe(true);
+
+    const firstPut = await fetch(signed.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: originalBytes,
+    });
+    expect(firstPut.status).toBe(200);
+
+    const completed = await completeViaProbe(
+      { ...signed, contractId: contract.contractId, filename },
+      orgA.cookie,
+    );
+    expect(completed.status).toBe(200);
+
+    const { data: persisted } = await admin
+      .from("contract_files")
+      .select("object_key")
+      .eq("id", signed.fileId)
+      .single();
+    expect(persisted?.object_key.startsWith("contracts/")).toBe(true);
+
+    // Replay the still-valid presigned PUT URL with different bytes of the same length.
+    const replayPut = await fetch(signed.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: overwriteBytes,
+    });
+    expect([200, 204]).toContain(replayPut.status);
+
+    // Canonical contracts/ object MUST still hold the original bytes.
+    const stored = await r2Client().send(
+      new GetObjectCommand({ Bucket: bucketName(), Key: persisted!.object_key }),
+    );
+    const storedText = await stored.Body!.transformToString("latin1");
+    expect(storedText).toBe(originalBytes.toString("latin1"));
+
+    await admin.from("contract_files").delete().eq("id", signed.fileId);
+    await r2Client().send(
+      new DeleteObjectCommand({ Bucket: bucketName(), Key: persisted!.object_key }),
+    );
     await r2Client().send(
       new DeleteObjectCommand({ Bucket: bucketName(), Key: signed.objectKey }),
     );

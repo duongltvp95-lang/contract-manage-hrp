@@ -1,18 +1,18 @@
-/**
- * @vitest-environment node
- * vitest-fetch-mock is required for AI extraction tests to mock global.fetch.
- * @vitest-fetch-mock
- */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtractedContractSchema } from "@schemas/contract";
 
-// Mock pdf-text để ngăn pdfjs-dist chạy trong unit test (chỉ mock fetch là đủ cho AI extraction tests)
-vi.mock("@/lib/ai/pdf-text", () => ({
-  extractPdfText: vi.fn().mockResolvedValue(null), // Luôn fallback về base64 trong test
-  hasPdfTextLayer: vi.fn().mockResolvedValue(false),
-}));
+// Mock extractPdfText để ngăn pdfjs-dist chạy trên buffer giả trong unit test,
+// đồng thời giữ nguyên các helper/hằng số còn lại của module.
+vi.mock("@/lib/ai/pdf-text", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/pdf-text")>();
+  return {
+    ...actual,
+    extractPdfText: vi.fn().mockResolvedValue(null),
+  };
+});
 import {
   calculateDurationBetweenDates,
+  calculateExpiryDateFromDuration,
   cleanEntityName,
   extractDatesFromText,
   findBestMatchingCompany,
@@ -356,21 +356,70 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
       expect(calculateDurationBetweenDates("2025-12-20", "2027-12-20")).toBe("2 năm");
       expect(calculateDurationBetweenDates("2025-12-20", "2028-12-20")).toBe("3 năm");
     });
+
+    describe("calculateExpiryDateFromDuration", () => {
+      it("calculates expiry date for 1 year from 24/02/2024 to 2025-02-24", () => {
+        expect(calculateExpiryDateFromDuration("2024-02-24", "1 năm")).toBe("2025-02-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "01 năm")).toBe("2025-02-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "12 tháng")).toBe("2025-02-24");
+        expect(
+          calculateExpiryDateFromDuration("2024-02-24", "Thời hạn 01 (một) năm kể từ ngày ký"),
+        ).toBe("2025-02-24");
+      });
+
+      it("calculates expiry date for multiple years", () => {
+        expect(calculateExpiryDateFromDuration("2024-02-24", "2 năm")).toBe("2026-02-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "24 tháng")).toBe("2026-02-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "3 năm")).toBe("2027-02-24");
+      });
+
+      it("calculates expiry date for months", () => {
+        expect(calculateExpiryDateFromDuration("2024-02-24", "6 tháng")).toBe("2024-08-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "06 tháng")).toBe("2024-08-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "3 tháng")).toBe("2024-05-24");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "18 tháng")).toBe("2025-08-24");
+      });
+
+      it("handles leap year boundaries correctly", () => {
+        expect(calculateExpiryDateFromDuration("2024-02-29", "1 năm")).toBe("2025-02-28");
+        expect(calculateExpiryDateFromDuration("2024-02-29", "4 năm")).toBe("2028-02-29");
+      });
+
+      it("handles date ranges embedded in duration text", () => {
+        expect(
+          calculateExpiryDateFromDuration("2024-02-24", "từ 24/02/2024 đến 24/02/2025"),
+        ).toBe("2025-02-24");
+      });
+
+      it("returns empty string for indefinite duration or missing inputs", () => {
+        expect(calculateExpiryDateFromDuration("2024-02-24", "Không xác định thời hạn")).toBe("");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "Vô thời hạn")).toBe("");
+        expect(calculateExpiryDateFromDuration("", "1 năm")).toBe("");
+        expect(calculateExpiryDateFromDuration("2024-02-24", "")).toBe("");
+      });
+    });
   });
 
   describe("getGeminiModels — model priority & deduplication", () => {
-    const originalEnv = process.env.GEMINI_MODEL;
+    const originalModel = process.env.GEMINI_MODEL;
+    const originalModels = process.env.GEMINI_MODELS;
 
-    afterEach(() => {
-      if (originalEnv === undefined) delete process.env.GEMINI_MODEL;
-      else process.env.GEMINI_MODEL = originalEnv;
+    beforeEach(() => {
+      delete process.env.GEMINI_MODEL;
+      delete process.env.GEMINI_MODELS;
     });
 
-    it("defaults to gemini-3.5-flash-lite first (fastest stable model)", async () => {
-      delete process.env.GEMINI_MODEL;
+    afterEach(() => {
+      if (originalModel === undefined) delete process.env.GEMINI_MODEL;
+      else process.env.GEMINI_MODEL = originalModel;
+      if (originalModels === undefined) delete process.env.GEMINI_MODELS;
+      else process.env.GEMINI_MODELS = originalModels;
+    });
+
+    it("defaults to gemini-3.1-flash-lite first with gemini-3.5-flash-lite fallback", async () => {
       const { getGeminiModels } = await import("@/lib/ai/gemini");
       const models = getGeminiModels();
-      expect(models[0]).toBe("gemini-3.5-flash-lite");
+      expect(models).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]);
     });
 
     it("env model goes first and is removed from defaults (no duplicate)", async () => {
@@ -379,6 +428,7 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
       const models = getGeminiModels();
       expect(models[0]).toBe("gemini-3.5-flash-lite");
       expect(models.filter((m) => m === "gemini-3.5-flash-lite")).toHaveLength(1);
+      expect(models).toEqual(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
     });
 
     it("custom env model goes first even if not in defaults", async () => {
@@ -386,13 +436,16 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
       const { getGeminiModels } = await import("@/lib/ai/gemini");
       const models = getGeminiModels();
       expect(models[0]).toBe("gemini-pro-experimental");
-      expect(models).toHaveLength(4); // custom + 3 defaults
+      expect(models).toHaveLength(3); // custom + 2 GA defaults
     });
   });
 
   describe("extractContractFromBuffer — fallback chain & retry behavior", () => {
     const originalFetch = global.fetch;
-    const originalEnv = process.env.GEMINI_API_KEY;
+    const originalApiKey = process.env.GEMINI_API_KEY;
+    const originalModel = process.env.GEMINI_MODEL;
+    const originalModels = process.env.GEMINI_MODELS;
+    const originalStubMode = process.env.HRP_AI_TEST_MODE;
 
     const mockOkResponse = (overrides: Partial<Record<string, unknown>> = {}) => ({
       ok: true,
@@ -400,6 +453,7 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
       json: async () => ({
         candidates: [
           {
+            finishReason: "STOP",
             content: {
               parts: [
                 {
@@ -429,10 +483,22 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
       json: async () => ({ error: { message, status: String(status) } }),
     });
 
+    beforeEach(() => {
+      delete process.env.GEMINI_MODEL;
+      delete process.env.GEMINI_MODELS;
+      delete process.env.HRP_AI_TEST_MODE;
+    });
+
     afterEach(() => {
       global.fetch = originalFetch;
-      if (originalEnv === undefined) delete process.env.GEMINI_API_KEY;
-      else process.env.GEMINI_API_KEY = originalEnv;
+      if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = originalApiKey;
+      if (originalModel === undefined) delete process.env.GEMINI_MODEL;
+      else process.env.GEMINI_MODEL = originalModel;
+      if (originalModels === undefined) delete process.env.GEMINI_MODELS;
+      else process.env.GEMINI_MODELS = originalModels;
+      if (originalStubMode === undefined) delete process.env.HRP_AI_TEST_MODE;
+      else process.env.HRP_AI_TEST_MODE = originalStubMode;
       vi.restoreAllMocks();
     });
 
@@ -480,11 +546,12 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
 
     it("falls back through up to 2 models on cascading 503 errors and returns friendly error", async () => {
       process.env.GEMINI_API_KEY = "test-key";
+      process.env.GEMINI_MODELS = "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-custom-third";
       const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(mockErrorResponse(503, "The model is overloaded. Please try again later."))
         .mockResolvedValueOnce(mockErrorResponse(503, "The model is overloaded. Please try again later."))
-        // MAX_RETRIES=2 → chỉ thử 2 model, không thử model thứ 3
+        // MAX_MODEL_ATTEMPTS=2 → chỉ thử 2 model, không thử model thứ 3
         .mockResolvedValueOnce(mockOkResponse({ contractNumber: "should-not-be-called" }));
       global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -495,7 +562,7 @@ describe("AI Contract Extractor & Matching Unit Tests", () => {
         filename: "hop-dong.pdf",
       });
 
-      // MAX_RETRIES=2 → chỉ gọi 2 lần (không thử model thứ 3)
+      // MAX_MODEL_ATTEMPTS=2 → chỉ gọi 2 lần (không thử model thứ 3)
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(result.ok).toBe(false);
       if (!result.ok) {

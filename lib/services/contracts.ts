@@ -1,9 +1,11 @@
+import { businessDate } from "@/lib/business-date";
 import "server-only";
 
 import {
   CreateContractSchema,
   UpdateContractSchema,
   emptyToNull,
+  isRealCalendarDate,
   type CreateContractInput,
   type UpdateContractInput,
 } from "@schemas/contract";
@@ -11,7 +13,6 @@ import {
 import { DEFAULT_SORT, resolveExpiryPreset, sanitizeSearchTerm, type ContractsQuery } from "@/lib/contracts-query";
 import { getCurrentUser } from "@/lib/auth";
 import { canDeleteEntities, BULK_DELETE_LIMIT } from "@/lib/delete-permissions";
-import { deleteObject } from "@/lib/r2/objects";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateOnly } from "@/lib/format";
@@ -61,15 +62,49 @@ export type ContractDetail = ContractRow & {
   company_name: string | null;
 };
 
+function contractWriteError(scope: string, error: unknown): ServiceErr {
+  const failure = error as { code?: string; message?: string; details?: string };
+  const details = `${failure?.message ?? ""} ${failure?.details ?? ""}`;
+  if (failure?.code === "23505" && details.includes("contracts_active_identity_unique")) {
+    return err("validation", "Hợp đồng có cùng số, ngày ký và ngày hết hạn đã tồn tại trong hệ thống");
+  }
+  if (failure?.code === "23514" && details.includes("contracts_expiry_on_or_after_signed_check")) {
+    return err("validation", "Ngày hết hạn không được sớm hơn ngày ký hợp đồng");
+  }
+  if (failure?.code === "23503" && details.includes("contracts_partner_org_fkey")) {
+    return err("validation", "Đối tác được chọn không thuộc tổ chức của bạn");
+  }
+  if (failure?.code === "23503" && details.includes("contracts_company_org_fkey")) {
+    return err("validation", "Công ty được chọn không thuộc tổ chức của bạn");
+  }
+  return dbError(scope, error);
+}
+
+export type ContractArchiveState = "active" | "archived" | "missing";
+
 /**
- * How many matching partner ids may be folded into the search filter.
- *
- * The directory is expected to be small (tens, maybe low hundreds), so this
- * bound is not reached in practice — it exists so that a pathological term
- * ("a") cannot build a URL longer than the server accepts. When it is reached
- * the search still works; it simply covers the first N matching partners.
+ * Minimal same-org status check via `get_contract_archive_state` RPC.
+ * Reveals zero contract fields or file metadata while allowing callers to
+ * distinguish an archived contract in their own org from a missing/foreign id.
  */
-const PARTNER_SEARCH_ID_LIMIT = 150;
+export async function getContractArchiveState(
+  id: string,
+): Promise<ContractArchiveState> {
+  if (!id || typeof id !== "string") {
+    return "missing";
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_contract_archive_state", {
+    p_contract_id: id,
+  });
+
+  if (error || (data !== "active" && data !== "archived")) {
+    return "missing";
+  }
+
+  return data;
+}
 
 export type CreateContractContext = {
   userId: string;
@@ -88,13 +123,16 @@ export type DuplicateContractCheck = {
  * Checks if a contract with the same contract_number, signed_date, and expiry_date
  * already exists in the organization (ignoring archived contracts).
  */
-export async function findDuplicateContract({
-  contractNumber,
-  signedDate,
-  expiryDate,
-  organizationId,
-  excludeContractId,
-}: DuplicateContractCheck): Promise<ContractRow | null> {
+export async function findDuplicateContract(
+  {
+    contractNumber,
+    signedDate,
+    expiryDate,
+    organizationId,
+    excludeContractId,
+  }: DuplicateContractCheck,
+  options?: { abortSignal?: AbortSignal },
+): Promise<ContractRow | null> {
   const cleanNumber = emptyToNull(contractNumber);
   if (!cleanNumber) return null;
 
@@ -110,6 +148,10 @@ export async function findDuplicateContract({
     .eq("organization_id", organizationId)
     .is("archived_at", null)
     .ilike("contract_number", escapedNumber);
+
+  if (options?.abortSignal) {
+    query = query.abortSignal(options.abortSignal);
+  }
 
   if (cleanSigned) {
     query = query.eq("signed_date", cleanSigned);
@@ -132,11 +174,113 @@ export async function findDuplicateContract({
     .limit(1)
     .maybeSingle();
 
-  if (error || !data) {
-    return null;
-  }
+  if (error) throw new Error("Không thể kiểm tra hợp đồng trùng", { cause: error });
+  if (!data) return null;
 
   return data as ContractRow;
+}
+
+/**
+ * Looks for an active (unarchived) contract matching a contract number (exact or trimmed ilike)
+ * within the organization, resolving partner details.
+ */
+export async function findBaseContractByNumber(
+  {
+    contractNumber,
+    organizationId,
+  }: {
+    contractNumber: string;
+    organizationId: string;
+  },
+  options?: { abortSignal?: AbortSignal },
+): Promise<{
+  id: string;
+  contractNumber: string;
+  partnerName?: string | null;
+  signedDate?: string | null;
+  expiryDate?: string | null;
+} | null> {
+  const cleanNumber = emptyToNull(contractNumber);
+  if (!cleanNumber) return null;
+
+  const supabase = await createClient();
+  const escapedNumber = cleanNumber.trim().replace(/[%_]/g, "\\$&");
+
+  let query = supabase
+    .from("contracts")
+    .select("id, contract_number, signed_date, expiry_date, partner_id, partner_text, partners(name)")
+    .eq("organization_id", organizationId)
+    .is("archived_at", null)
+    .ilike("contract_number", escapedNumber)
+    .order("created_at", { ascending: false })
+    .limit(1);
+
+  if (options?.abortSignal) {
+    query = query.abortSignal(options.abortSignal);
+  }
+
+  const { data, error } = await query;
+  if (!error && data && data.length > 0) {
+    const row = data[0] as unknown as {
+      id: string;
+      contract_number: string | null;
+      signed_date: string | null;
+      expiry_date: string | null;
+      partner_text: string | null;
+      partners?: { name: string } | null;
+    };
+
+    return {
+      id: row.id,
+      contractNumber: row.contract_number ?? cleanNumber,
+      partnerName: row.partners?.name || row.partner_text || null,
+      signedDate: row.signed_date,
+      expiryDate: row.expiry_date,
+    };
+  }
+
+  // Fallback: nếu ilike trực tiếp không khớp (do khác biệt khoảng trắng quanh dấu / hoặc -),
+  // tìm kiếm theo số hợp đồng sau khi chuẩn hóa ký tự
+  const normalizedTarget = cleanNumber.replace(/[\s\-_/]/g, "").toLowerCase();
+  if (normalizedTarget.length >= 3) {
+    let fallbackQuery = supabase
+      .from("contracts")
+      .select("id, contract_number, signed_date, expiry_date, partner_id, partner_text, partners(name)")
+      .eq("organization_id", organizationId)
+      .is("archived_at", null)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (options?.abortSignal) {
+      fallbackQuery = fallbackQuery.abortSignal(options.abortSignal);
+    }
+    const { data: listData } = await fallbackQuery;
+    if (listData && listData.length > 0) {
+      const match = listData.find((row) => {
+        const num = (row.contract_number || "").replace(/[\s\-_/]/g, "").toLowerCase();
+        return num.length > 0 && num === normalizedTarget;
+      });
+      if (match) {
+        const matchedRow = match as unknown as {
+          id: string;
+          contract_number: string | null;
+          signed_date: string | null;
+          expiry_date: string | null;
+          partner_text: string | null;
+          partners?: { name: string } | null;
+        };
+        return {
+          id: matchedRow.id,
+          contractNumber: matchedRow.contract_number ?? cleanNumber,
+          partnerName: matchedRow.partners?.name || matchedRow.partner_text || null,
+          signedDate: matchedRow.signed_date,
+          expiryDate: matchedRow.expiry_date,
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 /** Plan sections 31, 45 — inserts one contract for the caller's organization. */
@@ -183,14 +327,12 @@ export async function createContract(
    */
   const partnerId = values.partnerId;
 
-  let partnerName: string | null = null;
-
   if (partnerId) {
     const partner = await getPartner(partnerId, { organizationId });
     if (!partner.ok) {
       return err("validation", "Đối tác được chọn không thuộc tổ chức của bạn");
     }
-    partnerName = partner.data.name;
+
   }
 
   /**
@@ -219,16 +361,23 @@ export async function createContract(
     return err("validation", "Công ty được chọn không thuộc tổ chức của bạn");
   }
 
+  const signedDate = emptyToNull(values.signedDate);
+  const expiryDate = emptyToNull(values.expiryDate);
+  if (signedDate && expiryDate && expiryDate < signedDate) {
+    return err("validation", "Ngày hết hạn không được sớm hơn ngày ký hợp đồng");
+  }
+
   /**
    * Chặn thêm hợp đồng trùng lặp: nếu số hợp đồng, ngày ký và ngày hết hạn
    * đã tồn tại trong cùng tổ chức thì không cho thêm.
    */
-  const duplicate = await findDuplicateContract({
-    contractNumber: values.contractNumber,
-    signedDate: values.signedDate,
-    expiryDate: values.expiryDate,
-    organizationId,
-  });
+  let duplicate: ContractRow | null;
+  try {
+    duplicate = await findDuplicateContract({
+      contractNumber: values.contractNumber, signedDate: values.signedDate,
+      expiryDate: values.expiryDate, organizationId,
+    });
+  } catch (error) { return dbError("createContract.checkDuplicate", error); }
 
   if (duplicate) {
     const signedDisplay = duplicate.signed_date ? formatDateOnly(duplicate.signed_date) : "trống";
@@ -260,21 +409,10 @@ export async function createContract(
     .single();
 
   if (error) {
-    return dbError("createContract", error);
+    return contractWriteError("createContract", error);
   }
 
   const created = data as ContractRow;
-
-  await recordCurrentUserAudit({
-    action: "create_contract",
-    targetKind: "contract",
-    targetId: created.id,
-    metadata: {
-      contractNumber: created.contract_number ?? null,
-      partnerName,
-      companyName: company.data.name,
-    },
-  });
 
   return ok(created);
 }
@@ -366,45 +504,6 @@ export type ContractListResult = {
 };
 
 /**
- * Counts files per contract for one page of rows.
- *
- * Giai đoạn 2: Tối ưu đếm số file bằng DB aggregate RPC (security invoker),
- * gom nhóm và tính toán trực tiếp trong Postgres để giảm tải bộ nhớ Node.js.
- * Có fallback an toàn sang truy vấn truyền thống nếu RPC chưa sẵn sàng.
- */
-async function countFilesByContract(
-  contractIds: string[],
-): Promise<Map<string, number>> {
-  const counts = new Map<string, number>();
-  if (contractIds.length === 0) return counts;
-
-  const supabase = await createClient();
-
-  const { data: rpcData, error: rpcError } = await supabase.rpc(
-    "count_contract_files",
-    { contract_ids: contractIds },
-  );
-
-  if (!rpcError && rpcData) {
-    for (const row of rpcData as { contract_id: string; file_count: number | string }[]) {
-      counts.set(row.contract_id, Number(row.file_count) || 0);
-    }
-    return counts;
-  }
-
-  const { data } = await supabase
-    .from("contract_files")
-    .select("contract_id")
-    .in("contract_id", contractIds);
-
-  for (const row of (data ?? []) as { contract_id: string }[]) {
-    counts.set(row.contract_id, (counts.get(row.contract_id) ?? 0) + 1);
-  }
-
-  return counts;
-}
-
-/**
  * Server-side list with search, filters, sorting and pagination
  * (plan sections 48-53).
  *
@@ -424,9 +523,12 @@ export async function listContracts({
   /**
    * Round 19/20 — active (default) lists non-archived, not-yet-expired;
    * expired lists non-archived, already-expired; archived lists only archived;
-   * all lists non-archived, both active and expired.
+   * all lists non-archived, both active and expired;
+   * expiring (round 49) lists non-archived, expiring within 90 days;
+   * no-files (round 49) lists non-archived contracts with zero uploaded files;
+   * undated (round 48) lists contracts with no signed date, no expiry date, or indefinite duration.
    */
-  scope?: "active" | "expired" | "archived" | "all";
+  scope?: "active" | "expired" | "expiring" | "no-files" | "archived" | "all" | "undated";
 }): Promise<ServiceResult<ContractListResult>> {
   const supabase = await createClient();
 
@@ -438,15 +540,8 @@ export async function listContracts({
   const to = from + query.pageSize - 1;
 
   let builder = supabase
-    .from("contracts")
-    // Round 37 — the "Công ty" column on the contract list shows the company
-    // the contract is signed for (contracts.company_id), NOT every company the
-    // partner is linked to via partner_companies. Before this fix, a merged
-    // partner (e.g. DONGYANG after round 35) showed the full partner_companies
-    // set on every one of its contracts, which was misleading. The embed
-    // `companies!contracts_company_id_fkey(name)` reads the company through the
-    // many-to-one FK set up in round 33, and is the only writer for this column.
-    .select(`${CONTRACT_COLUMNS}, partners(name), companies!contracts_company_id_fkey(name)`, { count: "exact" })
+    .from("contract_listing")
+    .select(`${CONTRACT_COLUMNS}, partner_name, company_name, file_count`, { count: "exact" })
     .eq("organization_id", organizationId);
 
   if (scope === "archived") {
@@ -457,51 +552,31 @@ export async function listContracts({
     builder = builder.is("archived_at", null);
     if (scope === "expired") {
       builder = builder.lt("expiry_date", today);
+    } else if (scope === "expiring") {
+      // Tab "Sắp hết hạn": dùng cùng cửa sổ 90 ngày như dashboard card
+      const window = resolveExpiryPreset("expiring90");
+      builder = builder.gte("expiry_date", window.gte!).lte("expiry_date", window.lte!);
     } else if (scope === "active") {
       // "Chưa hết hạn" = a future (or missing) expiry date. A contract with no
       // expiry date never expires, so it belongs here rather than disappearing
       // from both tabs.
       builder = builder.or(`expiry_date.is.null,expiry_date.gte.${today}`);
+    } else if (scope === "undated") {
+      builder = builder.or(
+        "signed_date.is.null,expiry_date.is.null,duration_text.ilike.%không xác định%,duration_text.ilike.%vô thời hạn%,duration_text.ilike.%không giới hạn%",
+      );
+    } else if (scope === "no-files") {
+      builder = builder.eq("has_files", false);
     }
     // scope === "all": không lọc theo ngày hết hạn, hiển thị cả đang hoạt động và đã hết hạn
   }
 
-  // --- search (plan sections 50, 51; feature round 2 adds the partner link) --
-  // Three sources, OR'd: the contract number, the free-text partner name that
-  // every pre-round-2 row carries, and the name of the partner the contract is
-  // now linked to.
-  //
-  // The linked-name case is resolved as a set of partner ids rather than as a
-  // join inside the filter. PostgREST cannot OR a column of an embedded
-  // resource with a column of the base table in one `or`, and folding the
-  // matching contract ids in instead would put an unbounded list in the URL.
-  // The partner directory is small by design (`listPartners` returns all of it
-  // for the filter controls), so a `partner_id.in.(…)` list stays short.
+  // Search the joined partner name without truncating a client-side ID set.
   const term = sanitizeSearchTerm(query.q);
   if (term) {
-    const { data: matchingPartners, error: partnerSearchError } = await supabase
-      .from("partners")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .ilike("name", `%${term}%`)
-      .limit(PARTNER_SEARCH_ID_LIMIT);
-
-    if (partnerSearchError) {
-      return dbError("listContracts", partnerSearchError);
-    }
-
-    const clauses = [
-      `contract_number.ilike.%${term}%`,
-      `partner_text.ilike.%${term}%`,
-    ];
-
-    const partnerIds = (matchingPartners ?? []).map((row) => row.id);
-
-    if (partnerIds.length > 0) {
-      clauses.push(`partner_id.in.(${partnerIds.join(",")})`);
-    }
-
-    builder = builder.or(clauses.join(","));
+    builder = builder.or(
+      `contract_number.ilike.%${term}%,partner_text.ilike.%${term}%,partner_name.ilike.%${term}%`,
+    );
   }
 
   // --- partner filter (feature round 2) ------------------------------------
@@ -524,10 +599,12 @@ export async function listContracts({
 
   // --- sort + pagination ---------------------------------------------------
   // Round 20: on the expired tab the default sort is "expiry_date desc" (most
-  // recently expired first); an explicit `?sort=` still wins.
-  const sortOverridden = scope === "expired" && query.sort === DEFAULT_SORT;
+  // recently expired first); on the expiring tab default sort is "expiry_date asc"
+  // (soonest to expire first); an explicit `?sort=` still wins.
+  const sortOverridden =
+    (scope === "expired" || scope === "expiring") && query.sort === DEFAULT_SORT;
   const sortField = sortOverridden ? "expiry_date" : query.sort;
-  const sortAscending = sortOverridden ? false : query.dir === "asc";
+  const sortAscending = sortOverridden ? scope === "expiring" : query.dir === "asc";
 
   const { data, count, error } = await builder
     .order(sortField, { ascending: sortAscending, nullsFirst: false })
@@ -538,38 +615,14 @@ export async function listContracts({
   }
 
   const rawRows = (data ?? []) as unknown as (ContractRow & {
-    partners: { name: string } | { name: string }[] | null;
-    companies: { name: string } | { name: string }[] | null;
+    partner_name: string | null; company_name: string | null; file_count: number | string;
   })[];
-  const fileCounts = await countFilesByContract(rawRows.map((row) => row.id));
   const total = count ?? rawRows.length;
-
   return ok({
-    rows: rawRows.map(({ partners, companies: companiesEmbed, ...row }) => {
-      // A many-to-one embed arrives as an object; the generated types cannot
-      // tell it apart from a to-many embed, so both shapes are accepted.
-      const embeddedPartner = Array.isArray(partners)
-        ? (partners[0] ?? null)
-        : partners;
-      const embeddedCompany = Array.isArray(companiesEmbed)
-        ? (companiesEmbed[0] ?? null)
-        : companiesEmbed;
-
-      return {
-        ...row,
-        file_count: fileCounts.get(row.id) ?? 0,
-        partner_name: embeddedPartner?.name ?? null,
-        // Round 37 — the company shown on the contract is the company the
-        // contract is signed for (`contracts.company_id`), not the partner's
-        // full company set. Pre-round-33 contracts (company_id IS NULL) get an
-        // empty array, which the UI renders as no badge — same as today, just
-        // for the right reason now.
-        companies: embeddedCompany?.name ? [embeddedCompany.name] : [],
-      };
-    }),
-    total,
-    page: query.page,
-    pageSize: query.pageSize,
+    rows: rawRows.map(({ company_name, file_count, ...row }) => ({
+      ...row, file_count: Number(file_count), companies: company_name ? [company_name] : [],
+    })),
+    total, page: query.page, pageSize: query.pageSize,
     pageCount: Math.max(1, Math.ceil(total / query.pageSize)),
   });
 }
@@ -584,20 +637,20 @@ export async function listContracts({
  */
 async function explainMissingContract(
   id: string,
-  organizationId: string,
+  _organizationId: string,
   action: "update" | "archive",
 ): Promise<ServiceErr> {
-  const existing = await getContract(id, organizationId);
+  const state = await getContractArchiveState(id);
 
-  if (!existing.ok) {
-    return err("not_found", "Không tìm thấy hợp đồng");
-  }
-
-  if (existing.data.archived_at) {
+  if (state === "archived") {
     return err(
       "forbidden",
       "Hợp đồng đã được lưu trữ nên không thể thay đổi",
     );
+  }
+
+  if (state === "missing") {
+    return err("not_found", "Không tìm thấy hợp đồng");
   }
 
   return err(
@@ -653,7 +706,32 @@ export async function updateContract(
    * values object), so in the UI this is a full update either way.
    */
   const patch: Record<string, string | null> = {};
-  if ("contractNumber" in raw) patch.contract_number = emptyToNull(values.contractNumber);
+  if ("contractNumber" in raw) {
+    const nextNum = emptyToNull(values.contractNumber);
+    if (!nextNum || nextNum.trim() === "—") {
+      const supabase = await createClient();
+      const { data: appendix, error: appendixError } = await supabase
+        .from("contract_files")
+        .select("id")
+        .eq("organization_id", context.organizationId)
+        .eq("contract_id", id)
+        .eq("kind", "appendix")
+        .limit(1)
+        .maybeSingle();
+
+      if (appendixError) {
+        return dbError("updateContract.checkAppendices", appendixError);
+      }
+
+      if (appendix) {
+        return err(
+          "validation",
+          "Không thể xóa số hợp đồng khi hồ sơ đã có phụ lục đính kèm.",
+        );
+      }
+    }
+    patch.contract_number = nextNum;
+  }
   if ("signedDate" in raw) patch.signed_date = emptyToNull(values.signedDate);
   if ("durationText" in raw) patch.duration_text = emptyToNull(values.durationText);
   if ("expiryDate" in raw) patch.expiry_date = emptyToNull(values.expiryDate);
@@ -712,6 +790,10 @@ export async function updateContract(
     return err("validation", "Không có thay đổi nào để lưu");
   }
 
+  if (patch.signed_date && patch.expiry_date && patch.expiry_date < patch.signed_date) {
+    return err("validation", "Ngày hết hạn không được sớm hơn ngày ký hợp đồng");
+  }
+
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -724,7 +806,7 @@ export async function updateContract(
     .maybeSingle();
 
   if (error) {
-    return dbError("updateContract", error);
+    return contractWriteError("updateContract", error);
   }
 
   if (!data) {
@@ -732,80 +814,160 @@ export async function updateContract(
   }
 
   const updated = data as ContractRow;
-  const FIELD_LABELS: Record<string, string> = {
-    contract_number: "contractNumber",
-    signed_date: "signedDate",
-    duration_text: "durationText",
-    expiry_date: "expiryDate",
-    partner_text: "partnerText",
-    partner_id: "partnerId",
-    company_id: "companyId",
-    notes: "notes",
-  };
-  const changed = Object.keys(patch).map((key) => FIELD_LABELS[key] ?? key);
-
-  await recordCurrentUserAudit({
-    action: "update_contract",
-    targetKind: "contract",
-    targetId: updated.id,
-    metadata: { contractNumber: updated.contract_number ?? null, changed },
-  });
-
   return ok(updated);
 }
 
-/**
- * Plan sections 66, 76 — archive instead of deleting.
- *
- * Soft delete only: `archived_at` is stamped and the row stays. There is no hard
- * delete path in the Wave 1 UI, and no unarchive UI either — both are owner
- * decisions for M7.
- */
-export async function archiveContract(
-  id: string,
-  organizationId: string,
-): Promise<ServiceResult<ContractRow>> {
-  const supabase = await createClient();
+export type RenewContractServiceInput = {
+  newExpiryDate: string;
+  newDurationText?: string | null;
+  renewalNote?: string | null;
+};
 
+/**
+ * Manually renew an existing contract with a new expiry date, duration, and renewal note.
+ */
+export async function renewContract(
+  id: string,
+  input: RenewContractServiceInput,
+  context: CreateContractContext,
+): Promise<ServiceResult<ContractRow>> {
+  if (!id || typeof id !== "string") {
+    return err("validation", "Thiếu ID hợp đồng");
+  }
+
+  const newExpiry = (input.newExpiryDate ?? "").trim();
+  if (!newExpiry || !isRealCalendarDate(newExpiry)) {
+    return err(
+      "validation",
+      "Ngày hết hạn mới phải theo định dạng YYYY-MM-DD và là ngày hợp lệ",
+    );
+  }
+
+  // 1. Kiểm tra hợp đồng tồn tại và thuộc tổ chức
+  const existing = await getContract(id, context.organizationId);
+  if (!existing.ok) {
+    if (existing.code === "not_found") {
+      const archiveState = await getContractArchiveState(id);
+      if (archiveState === "archived") {
+        return err("forbidden", "Không thể gia hạn hợp đồng đã lưu trữ");
+      }
+    }
+    return existing;
+  }
+  const currentContract = existing.data;
+
+  if (currentContract.archived_at) {
+    return err("forbidden", "Không thể gia hạn hợp đồng đã lưu trữ");
+  }
+
+  // Kiểm tra ngày hết hạn mới không được trước ngày ký hợp đồng
+  if (currentContract.signed_date && newExpiry < currentContract.signed_date) {
+    return err(
+      "validation",
+      `Ngày hết hạn mới (${formatDateOnly(newExpiry)}) không thể trước ngày ký hợp đồng (${formatDateOnly(currentContract.signed_date)})`,
+    );
+  }
+
+  // 2. Chuẩn bị ghi chú nối thêm nếu có
+  let updatedNotes = currentContract.notes ?? "";
+  if (input.renewalNote && input.renewalNote.trim()) {
+    const todayStr = formatDateOnly(businessDate());
+    const renewalEntry = `[Gia hạn ${todayStr}: Hạn mới ${formatDateOnly(newExpiry)}] ${input.renewalNote.trim()}`;
+    updatedNotes = updatedNotes.trim()
+      ? `${updatedNotes.trim()}\n${renewalEntry}`
+      : renewalEntry;
+  }
+
+  // 3. Cập nhật hợp đồng
+  const patch: Record<string, string | null> = {
+    expiry_date: newExpiry,
+  };
+  if (input.newDurationText !== undefined) {
+    patch.duration_text = emptyToNull(input.newDurationText);
+  }
+  if (input.renewalNote && input.renewalNote.trim()) {
+    patch.notes = emptyToNull(updatedNotes);
+  }
+
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("contracts")
-    .update({ archived_at: new Date().toISOString() })
+    .update(patch)
     .eq("id", id)
-    .eq("organization_id", organizationId)
-    // Makes a repeated archive a no-op rather than moving the timestamp, which
-    // keeps "when was this archived?" meaningful.
+    .eq("organization_id", context.organizationId)
     .is("archived_at", null)
     .select(CONTRACT_COLUMNS)
     .maybeSingle();
 
   if (error) {
-    return dbError("archiveContract", error);
+    return contractWriteError("renewContract", error);
   }
 
   if (!data) {
-    return explainMissingContract(id, organizationId, "archive");
+    return explainMissingContract(id, context.organizationId, "update");
   }
 
-  const archived = data as ContractRow;
+  const updated = data as ContractRow;
 
-  await recordCurrentUserAudit({
-    action: "archive_contract",
-    targetKind: "contract",
-    targetId: archived.id,
-    metadata: { contractNumber: archived.contract_number ?? null },
+  return ok(updated);
+}
+
+export type ArchiveContractResult = {
+  id: string;
+  archived_at: string;
+};
+
+/**
+ * Plan sections 66, 76 — archive instead of deleting.
+ *
+ * Uses `archive_contract_atomic` so non-privileged callers can archive an active
+ * contract in their own organization without hitting the `SELECT` RLS restriction
+ * on archived rows that `UPDATE ... RETURNING` would trigger.
+ */
+export async function archiveContract(
+  id: string,
+  organizationId: string,
+): Promise<ServiceResult<ArchiveContractResult>> {
+  if (!id || !organizationId) {
+    return err("not_found", "Không tìm thấy hợp đồng");
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("archive_contract_atomic", {
+    p_contract_id: id,
   });
 
-  return ok(archived);
+  if (error) {
+    return dbError("archiveContract", error);
+  }
+
+  const payload = (data ?? {}) as {
+    status?: string;
+    id?: string;
+    archived_at?: string;
+  };
+
+  if (payload.status === "already_archived") {
+    return err("forbidden", "Hợp đồng đã được lưu trữ nên không thể thay đổi");
+  }
+
+  if (payload.status !== "archived" || !payload.id || !payload.archived_at) {
+    return err("not_found", "Không tìm thấy hợp đồng");
+  }
+
+  return ok({
+    id: payload.id,
+    archived_at: payload.archived_at,
+  });
 }
 
 /**
- * Round 19 — hard-delete a contract (owner-only, email-gated).
+ * Round 19 — hard-delete a contract (privileged archive/delete capability).
  *
- * The delete admin is resolved from the session and must match
- * `DELETE_ADMIN_EMAILS`. The contract is org-checked, then every R2 object is
- * removed BEFORE any row: a storage failure leaves the database untouched. The
- * rows are deleted with the service-role client — the session has no DELETE
- * grant by hardening.
+ * The delete admin is resolved from the session (`profiles.can_manage_archived`).
+ * A service-role RPC deletes the contract and its file rows while adding all R2
+ * cleanup intents in one transaction. The scheduled worker removes the private
+ * objects after the database commit.
  */
 export async function deleteContract(
   id: string,
@@ -813,7 +975,7 @@ export async function deleteContract(
 ): Promise<ServiceResult<{ id: string }>> {
   const user = await getCurrentUser();
   if (!user) return err("unauthenticated", "Bạn cần đăng nhập");
-  if (!canDeleteEntities(user.email)) {
+  if (!canDeleteEntities(user)) {
     return err("forbidden", "Không có quyền xoá hợp đồng");
   }
 
@@ -828,41 +990,15 @@ export async function deleteContract(
     return dbError("deleteContract", error);
   }
 
-  const { data: files, error: filesError } = await admin
-    .from("contract_files")
-    .select("object_key")
-    .eq("contract_id", id);
+  const { data: deleted, error: deleteError } = await admin
+    .rpc("delete_contract_with_r2_cleanup", {
+      p_contract_id: id,
+      p_organization_id: organizationId,
+    })
+    .abortSignal(AbortSignal.timeout(5_000));
 
-  if (filesError) {
-    return dbError("deleteContract", filesError);
-  }
-
-  // Remove every object first; any failure stops before a single row changes.
-  try {
-    for (const file of (files ?? []) as { object_key: string }[]) {
-      await deleteObject(file.object_key);
-    }
-  } catch (error) {
-    return dbError("deleteContract", error);
-  }
-
-  const { error: filesDeleteError } = await admin
-    .from("contract_files")
-    .delete()
-    .eq("contract_id", id);
-
-  if (filesDeleteError) {
-    return dbError("deleteContract", filesDeleteError);
-  }
-
-  const { error: contractDeleteError } = await admin
-    .from("contracts")
-    .delete()
-    .eq("id", id);
-
-  if (contractDeleteError) {
-    return dbError("deleteContract", contractDeleteError);
-  }
+  if (deleteError) return dbError("deleteContract", deleteError);
+  if (!deleted) return err("not_found", "Hợp đồng đã được xoá hoặc không còn tồn tại");
 
   await recordCurrentUserAudit({
     action: "delete_contract",
@@ -900,7 +1036,7 @@ export async function deleteContracts(
 ): Promise<ServiceResult<{ results: BulkDeleteItem[] }>> {
   const user = await getCurrentUser();
   if (!user) return err("unauthenticated", "Bạn cần đăng nhập");
-  if (!canDeleteEntities(user.email)) {
+  if (!canDeleteEntities(user)) {
     return err("forbidden", "Không có quyền xoá hợp đồng");
   }
 
@@ -932,7 +1068,7 @@ export async function deleteContracts(
 export async function unarchiveContract(id: string): Promise<ServiceResult<ContractRow>> {
   const user = await getCurrentUser();
   if (!user) return err("unauthenticated", "Bạn cần đăng nhập");
-  if (!canDeleteEntities(user.email)) {
+  if (!canDeleteEntities(user)) {
     return err("forbidden", "Không có quyền bỏ lưu trữ hợp đồng");
   }
 
@@ -952,7 +1088,7 @@ export async function unarchiveContract(id: string): Promise<ServiceResult<Contr
   try {
     admin = createAdminClient();
   } catch (error) {
-    return dbError("unarchiveContract", error);
+    return contractWriteError("unarchiveContract", error);
   }
 
   const { data, error } = await admin
@@ -964,7 +1100,7 @@ export async function unarchiveContract(id: string): Promise<ServiceResult<Contr
     .maybeSingle();
 
   if (error) {
-    return dbError("unarchiveContract", error);
+    return contractWriteError("unarchiveContract", error);
   }
 
   if (!data) {

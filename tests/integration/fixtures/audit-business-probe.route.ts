@@ -105,11 +105,15 @@ export async function POST(request: NextRequest) {
           contractId: String(payload.contractId ?? ""),
           fileId: String(payload.fileId ?? ""),
           objectKey: String(payload.objectKey ?? ""),
+          uploadReservation: String(payload.uploadReservation ?? ""),
           filename: String(payload.filename ?? ""),
           mimeType: String(payload.mimeType ?? ""),
           fileSize: Number(payload.fileSize ?? 0),
           ...(payload.kind === "appendix" || payload.kind === "document"
             ? { kind: payload.kind }
+            : {}),
+          ...(typeof payload.baseContractNumber === "string"
+            ? { baseContractNumber: payload.baseContractNumber }
             : {}),
         }),
       );
@@ -172,6 +176,7 @@ export async function POST(request: NextRequest) {
       return result(
         await listPartners({
           organizationId,
+          status: payload.status === "active" || payload.status === "stopped" ? payload.status : undefined,
           contracts:
             payload.contracts === "has" || payload.contracts === "none"
               ? (payload.contracts as "has" | "none")

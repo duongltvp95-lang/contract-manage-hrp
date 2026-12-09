@@ -33,6 +33,11 @@ export const AUDIT_ACTIONS = [
   "delete_partner",
   "unarchive_contract",
   "export_partners",
+  "verify_mfa",
+  "login",
+  "logout",
+  "view_file",
+  "delete_file",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -56,6 +61,11 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   delete_partner: "Xoá đối tác",
   unarchive_contract: "Bỏ lưu trữ",
   export_partners: "Xuất danh bạ đối tác",
+  verify_mfa: "Xác thực 2FA",
+  login: "Đăng nhập",
+  logout: "Đăng xuất",
+  view_file: "Xem tệp",
+  delete_file: "Xoá tệp",
 };
 
 export const AUDIT_TARGET_KINDS = [
@@ -101,3 +111,6 @@ export const LogsFilterSchema = z.object({
 });
 
 export type LogsFilter = z.infer<typeof LogsFilterSchema>;
+
+export const AUDIT_LOGS_EXPORT_MAX_ROWS = 5_000;
+export const AUDIT_LOGS_EXPORT_BATCH_SIZE = 500;

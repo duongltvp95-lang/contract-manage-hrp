@@ -28,7 +28,13 @@ import {
 import { foldText } from "@/lib/partner-display";
 
 export const PARTNER_IMPORT_MAX_ROWS = 500;
-export const PARTNER_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+export const PARTNER_IMPORT_MAX_BYTES = 4 * 1024 * 1024;
+export const PARTNER_IMPORT_MAX_ARCHIVE_ENTRIES = 200;
+export const PARTNER_IMPORT_MAX_SINGLE_ENTRY_BYTES = 25 * 1024 * 1024;
+export const PARTNER_IMPORT_MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024;
+export const PARTNER_IMPORT_MAX_PHYSICAL_ROW = 10_000;
+export const PARTNER_IMPORT_MAX_SCAN_ROWS = 2_000;
+export const PARTNER_IMPORT_MAX_SCAN_COLUMNS = 64;
 
 /**
  * The accepted MIME types — one: a real .xlsx workbook.
@@ -200,12 +206,14 @@ function cellText(value: ExcelJS.CellValue): string {
 }
 
 function detectColumns(
-  headerRow: ExcelJS.Row,
+  headerRow: ExcelJS.Row | undefined,
 ): Partial<Record<PartnerImportColumn, number>> {
   const found: Partial<Record<PartnerImportColumn, number>> = {};
+  if (!headerRow) return found;
 
   // `eachCell` with includeEmpty=false walks only the filled cells.
   headerRow.eachCell({ includeEmpty: false }, (cell, columnNumber) => {
+    if (columnNumber > PARTNER_IMPORT_MAX_SCAN_COLUMNS) return;
     const text = foldText(cellText(cell.value));
     if (!text) return;
 
@@ -217,6 +225,323 @@ function detectColumns(
   });
 
   return found;
+}
+
+const ZIP_LOCAL_FILE_HEADER_SIG = 0x04034b50;
+const ZIP_CENTRAL_DIR_HEADER_SIG = 0x02014b50;
+const ZIP_END_OF_CENTRAL_DIR_SIG = 0x06054b50;
+const ZIP_METHOD_STORED = 0;
+const ZIP_METHOD_DEFLATE = 8;
+const ZIP_ENCRYPTED_FLAG_MASK = 0x0001;
+
+type XlsxArchiveEntrySlice = {
+  compressionMethod: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  dataStart: number;
+};
+
+/**
+ * Inspects the PKZIP Central Directory and Local File Header offsets BEFORE
+ * handing bytes to `exceljs` so zip bombs, ZIP64 archives, encrypted entries,
+ * or workbooks with excessive XML inflation are rejected cheaply in O(entryCount).
+ */
+export function inspectXlsxArchiveBounds(
+  bytes: Uint8Array,
+): { ok: true; entries: XlsxArchiveEntrySlice[] } | ({ ok: false } & PartnerImportParseFailure) {
+  if (bytes.byteLength < 22) {
+    return {
+      ok: false,
+      code: "unreadable_file",
+      message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+    };
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== ZIP_LOCAL_FILE_HEADER_SIG) {
+    return {
+      ok: false,
+      code: "unreadable_file",
+      message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+    };
+  }
+
+  const minEocdOffset = Math.max(0, bytes.byteLength - 65_557);
+  let eocdOffset = -1;
+  for (let offset = bytes.byteLength - 22; offset >= minEocdOffset; offset -= 1) {
+    if (view.getUint32(offset, true) !== ZIP_END_OF_CENTRAL_DIR_SIG) continue;
+    const commentLength = view.getUint16(offset + 20, true);
+    if (offset + 22 + commentLength === bytes.byteLength) {
+      eocdOffset = offset;
+      break;
+    }
+  }
+
+  if (eocdOffset < 0) {
+    return {
+      ok: false,
+      code: "unreadable_file",
+      message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+    };
+  }
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  const centralDirSize = view.getUint32(eocdOffset + 12, true);
+  const centralDirOffset = view.getUint32(eocdOffset + 16, true);
+
+  if (
+    totalEntries === 0xffff ||
+    centralDirSize === 0xffffffff ||
+    centralDirOffset === 0xffffffff
+  ) {
+    return {
+      ok: false,
+      code: "file_too_large",
+      message:
+        "Nội dung giải nén của file vượt giới hạn an toàn. Vui lòng lưu lại file .xlsx gọn nhẹ hơn.",
+    };
+  }
+
+  if (
+    totalEntries === 0 ||
+    centralDirOffset > eocdOffset ||
+    centralDirSize > eocdOffset - centralDirOffset
+  ) {
+    return {
+      ok: false,
+      code: "unreadable_file",
+      message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+    };
+  }
+
+  if (totalEntries > PARTNER_IMPORT_MAX_ARCHIVE_ENTRIES) {
+    return {
+      ok: false,
+      code: "file_too_large",
+      message:
+        "File .xlsx chứa quá nhiều thành phần nội bộ. Vui lòng lưu lại thành workbook đơn giản và thử lại.",
+    };
+  }
+
+  const centralDirEnd = centralDirOffset + centralDirSize;
+  let cursor = centralDirOffset;
+  let totalUncompressed = 0;
+  const entries: XlsxArchiveEntrySlice[] = [];
+
+  for (let index = 0; index < totalEntries; index += 1) {
+    if (cursor + 46 > centralDirEnd) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    if (view.getUint32(cursor, true) !== ZIP_CENTRAL_DIR_HEADER_SIG) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    const flags = view.getUint16(cursor + 8, true);
+    const compressionMethod = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
+    const fileNameLen = view.getUint16(cursor + 28, true);
+    const extraLen = view.getUint16(cursor + 30, true);
+    const commentLen = view.getUint16(cursor + 32, true);
+    const localHeaderOffset = view.getUint32(cursor + 42, true);
+    const nextCursor = cursor + 46 + fileNameLen + extraLen + commentLen;
+
+    if (nextCursor > centralDirEnd) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    if (
+      (flags & ZIP_ENCRYPTED_FLAG_MASK) !== 0 ||
+      (compressionMethod !== ZIP_METHOD_STORED && compressionMethod !== ZIP_METHOD_DEFLATE)
+    ) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    if (
+      compressedSize === 0xffffffff ||
+      uncompressedSize === 0xffffffff ||
+      localHeaderOffset === 0xffffffff ||
+      uncompressedSize > PARTNER_IMPORT_MAX_SINGLE_ENTRY_BYTES
+    ) {
+      return {
+        ok: false,
+        code: "file_too_large",
+        message:
+          "Nội dung giải nén của file vượt giới hạn an toàn. Vui lòng xoá các vùng dữ liệu thừa và thử lại.",
+      };
+    }
+
+    if (
+      (compressionMethod === ZIP_METHOD_STORED && compressedSize !== uncompressedSize) ||
+      (compressionMethod === ZIP_METHOD_DEFLATE && compressedSize === 0 && uncompressedSize > 0) ||
+      localHeaderOffset + 30 > centralDirOffset ||
+      view.getUint32(localHeaderOffset, true) !== ZIP_LOCAL_FILE_HEADER_SIG
+    ) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    const localFileNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + localFileNameLen + localExtraLen;
+    if (dataStart > centralDirOffset || compressedSize > centralDirOffset - dataStart) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > PARTNER_IMPORT_MAX_UNCOMPRESSED_BYTES) {
+      return {
+        ok: false,
+        code: "file_too_large",
+        message:
+          "Nội dung giải nén của file vượt giới hạn an toàn. Vui lòng xoá các vùng dữ liệu thừa và thử lại.",
+      };
+    }
+
+    entries.push({
+      compressionMethod,
+      compressedSize,
+      uncompressedSize,
+      dataStart,
+    });
+    cursor = nextCursor;
+  }
+
+  return { ok: true, entries };
+}
+
+/**
+ * Verifies actual DEFLATE inflation bounds chunk-by-chunk without buffering
+ * decompressed output (`A05`). Prevents spoofed-header PKZIP bombs (where the
+ * Central Directory lies about `uncompressedSize`) from triggering unbounded
+ * RAM allocation inside `exceljs` / `JSZip`.
+ */
+async function verifyXlsxInflatedStreams(
+  bytes: Uint8Array,
+  entries: XlsxArchiveEntrySlice[],
+): Promise<{ ok: true } | ({ ok: false } & PartnerImportParseFailure)> {
+  if (typeof DecompressionStream === "undefined") {
+    return { ok: true };
+  }
+
+  let totalActualUncompressed = 0;
+
+  for (const entry of entries) {
+    if (entry.compressionMethod === ZIP_METHOD_STORED || entry.compressedSize === 0) {
+      totalActualUncompressed += entry.uncompressedSize;
+      if (totalActualUncompressed > PARTNER_IMPORT_MAX_UNCOMPRESSED_BYTES) {
+        return {
+          ok: false,
+          code: "file_too_large",
+          message:
+            "Nội dung giải nén của file vượt giới hạn an toàn. Vui lòng xoá các vùng dữ liệu thừa và thử lại.",
+        };
+      }
+      continue;
+    }
+
+    const slice = bytes.subarray(entry.dataStart, entry.dataStart + entry.compressedSize);
+    const remainingBudget = PARTNER_IMPORT_MAX_UNCOMPRESSED_BYTES - totalActualUncompressed;
+    const stream = new DecompressionStream("deflate-raw");
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+
+    let writeError: unknown = null;
+    const pumpPromise = (async () => {
+      try {
+        const chunkSize = 16 * 1024;
+        for (let offset = 0; offset < slice.byteLength; offset += chunkSize) {
+          const end = Math.min(slice.byteLength, offset + chunkSize);
+          await writer.write(slice.subarray(offset, end) as unknown as BufferSource);
+        }
+        await writer.close();
+      } catch (error) {
+        writeError = error;
+      }
+    })();
+
+    let entryInflated = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        entryInflated += value.byteLength;
+        if (
+          entryInflated > PARTNER_IMPORT_MAX_SINGLE_ENTRY_BYTES ||
+          entryInflated > remainingBudget
+        ) {
+          await reader.cancel().catch(() => {});
+          await writer.abort().catch(() => {});
+          await pumpPromise;
+          return {
+            ok: false,
+            code: "file_too_large",
+            message:
+              "Nội dung giải nén của file vượt giới hạn an toàn. Vui lòng xoá các vùng dữ liệu thừa và thử lại.",
+          };
+        }
+      }
+    } catch {
+      await reader.cancel().catch(() => {});
+      await writer.abort().catch(() => {});
+      await pumpPromise;
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    await pumpPromise;
+    if (writeError || entryInflated !== entry.uncompressedSize) {
+      return {
+        ok: false,
+        code: "unreadable_file",
+        message: "Không đọc được file. Vui lòng kiểm tra lại file .xlsx và thử lại.",
+      };
+    }
+
+    totalActualUncompressed += entryInflated;
+  }
+
+  return { ok: true };
+}
+
+function readRowCellText(row: ExcelJS.Row, columnNumber: number | undefined): string {
+  if (columnNumber === undefined) return "";
+  const sparseRow = row as ExcelJS.Row & {
+    findCell?: (col: number) => ExcelJS.Cell | undefined;
+  };
+  const cell =
+    typeof sparseRow.findCell === "function"
+      ? sparseRow.findCell(columnNumber)
+      : row.getCell(columnNumber);
+  if (!cell) return "";
+  return cellText(cell as unknown as ExcelJS.CellValue);
 }
 
 /**
@@ -244,6 +569,21 @@ export async function parsePartnerWorkbook(
     };
   }
 
+  const rawBytes =
+    buffer instanceof ArrayBuffer
+      ? new Uint8Array(buffer)
+      : new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+
+  const archiveBounds = inspectXlsxArchiveBounds(rawBytes);
+  if (!archiveBounds.ok) {
+    return archiveBounds;
+  }
+
+  const streamBounds = await verifyXlsxInflatedStreams(rawBytes, archiveBounds.entries);
+  if (!streamBounds.ok) {
+    return streamBounds;
+  }
+
   // Dynamic import, like the audit-log export: keep exceljs out of every bundle
   // that does not parse a workbook.
   const ExcelJS = (await import("exceljs")).default;
@@ -252,8 +592,7 @@ export async function parsePartnerWorkbook(
   try {
     // exceljs accepts both shapes at runtime; its types only declare the legacy
     // Buffer shape, so the value is handed over as whatever load() expects.
-    const loadable =
-      buffer instanceof ArrayBuffer ? Buffer.from(new Uint8Array(buffer)) : Buffer.from(buffer);
+    const loadable = Buffer.from(rawBytes);
     await workbook.xlsx.load(
       loadable as unknown as Parameters<typeof workbook.xlsx.load>[0],
     );
@@ -274,7 +613,20 @@ export async function parsePartnerWorkbook(
     };
   }
 
-  const columns = detectColumns(sheet.getRow(1));
+  if (sheet.rowCount > PARTNER_IMPORT_MAX_PHYSICAL_ROW) {
+    return {
+      ok: false,
+      code: "too_many_rows",
+      message: `Vùng dữ liệu của sheet trải tới dòng ${sheet.rowCount} (tối đa ${PARTNER_IMPORT_MAX_PHYSICAL_ROW} dòng vật lý). Vui lòng xoá các dòng trống thừa bên dưới và thử lại.`,
+    };
+  }
+
+  const sparseSheet = sheet as ExcelJS.Worksheet & {
+    findRow?: (rowNumber: number) => ExcelJS.Row | undefined;
+  };
+  const headerRow =
+    typeof sparseSheet.findRow === "function" ? sparseSheet.findRow(1) : sheet.getRow(1);
+  const columns = detectColumns(headerRow);
 
   if (columns.name === undefined) {
     return {
@@ -286,22 +638,36 @@ export async function parsePartnerWorkbook(
   }
 
   const rows: ParsedPartnerImportRow[] = [];
+  let visitedNonEmptyRows = 0;
+  let failure: PartnerImportParseFailure | null = null;
 
-  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    const row = sheet.getRow(rowNumber);
-    const name = cellText(row.getCell(columns.name));
-    const address =
-      columns.address !== undefined ? cellText(row.getCell(columns.address)) : "";
-    const taxCode =
-      columns.taxCode !== undefined ? cellText(row.getCell(columns.taxCode)) : "";
-    const region =
-      columns.region !== undefined ? cellText(row.getCell(columns.region)) : "";
-    const abbreviation =
-      columns.abbreviation !== undefined ? cellText(row.getCell(columns.abbreviation)) : "";
-    const statusText =
-      columns.status !== undefined ? cellText(row.getCell(columns.status)) : "";
-    const companyText =
-      columns.company !== undefined ? cellText(row.getCell(columns.company)) : "";
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (failure || rowNumber <= 1) return;
+
+    if (rowNumber > PARTNER_IMPORT_MAX_PHYSICAL_ROW) {
+      failure = {
+        code: "too_many_rows",
+        message: `Vùng dữ liệu của sheet trải tới dòng ${rowNumber} (tối đa ${PARTNER_IMPORT_MAX_PHYSICAL_ROW} dòng vật lý). Vui lòng xoá các dòng trống thừa bên dưới và thử lại.`,
+      };
+      return;
+    }
+
+    visitedNonEmptyRows += 1;
+    if (visitedNonEmptyRows > PARTNER_IMPORT_MAX_SCAN_ROWS) {
+      failure = {
+        code: "too_many_rows",
+        message: `Sheet có quá nhiều dòng chứa dữ liệu ngoài vùng cột nhập (tối đa ${PARTNER_IMPORT_MAX_SCAN_ROWS} dòng quét). Vui lòng dọn bớt dữ liệu thừa và chia nhỏ file.`,
+      };
+      return;
+    }
+
+    const name = readRowCellText(row, columns.name);
+    const address = readRowCellText(row, columns.address);
+    const taxCode = readRowCellText(row, columns.taxCode);
+    const region = readRowCellText(row, columns.region);
+    const abbreviation = readRowCellText(row, columns.abbreviation);
+    const statusText = readRowCellText(row, columns.status);
+    const companyText = readRowCellText(row, columns.company);
 
     // A row with nothing in any mapped column is a spacer, not an error.
     if (
@@ -313,15 +679,15 @@ export async function parsePartnerWorkbook(
       !statusText.trim() &&
       !companyText.trim()
     ) {
-      continue;
+      return;
     }
 
     if (rows.length >= PARTNER_IMPORT_MAX_ROWS) {
-      return {
-        ok: false,
+      failure = {
         code: "too_many_rows",
         message: `Vượt quá giới hạn ${PARTNER_IMPORT_MAX_ROWS} dòng dữ liệu mỗi lần tải lên. Vui lòng chia nhỏ file.`,
       };
+      return;
     }
 
     rows.push({
@@ -335,6 +701,10 @@ export async function parsePartnerWorkbook(
       companyText,
       hasCompanyColumn: columns.company !== undefined,
     });
+  });
+
+  if (failure) {
+    return { ok: false, ...(failure as PartnerImportParseFailure) };
   }
 
   return { ok: true, rows };

@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import {
   Select,
@@ -25,7 +26,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatBytes } from "@/lib/format";
-import { putFileWithProgress } from "@/lib/upload";
+import {
+  inferFileKindFromFilename,
+  putFileWithProgress,
+  requestContractUploadUrl,
+  resolveUploadMimeType,
+} from "@/lib/upload";
 import type { FileKind } from "@schemas/file";
 
 const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
@@ -52,15 +58,23 @@ export function UploadContractFileDialog({
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [kind, setKind] = useState<FileKind>(defaultKind);
+  const [baseContractNumber, setBaseContractNumber] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [uploadAttempt, setUploadAttempt] = useState<{
+    fileId: string;
+    objectKey: string;
+    uploadReservation: string;
+  } | null>(null);
 
   const resetState = () => {
     setSelectedFile(null);
     setProgress(0);
     setError(null);
     setIsUploading(false);
+    setUploadAttempt(null);
+    setBaseContractNumber("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -75,19 +89,25 @@ export function UploadContractFileDialog({
       return;
     }
 
-    const validMimes = ["application/pdf", "image/png", "image/jpeg", "image/jpg"];
-    if (!validMimes.includes(file.type) && !file.name.toLowerCase().endsWith(".pdf")) {
+    if (!resolveUploadMimeType(file)) {
       setError("Chỉ chấp nhận tệp định dạng PDF, PNG hoặc JPG.");
       setSelectedFile(null);
       return;
     }
 
     setSelectedFile(file);
+    setUploadAttempt(null);
+    const inferred = inferFileKindFromFilename(file.name);
+    setKind(inferred);
   };
 
   const handleUpload = async () => {
     if (!selectedFile) {
       setError("Vui lòng chọn tệp để tải lên.");
+      return;
+    }
+    if (kind === "appendix" && !baseContractNumber.trim()) {
+      setError("Vui lòng nhập số hợp đồng gốc của phụ lục để đối chiếu.");
       return;
     }
 
@@ -96,45 +116,61 @@ export function UploadContractFileDialog({
     setError(null);
 
     try {
-      // 1. Xin URL presigned PUT từ server
-      const presignResponse = await fetch("/api/files/upload-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contractId,
-          filename: selectedFile.name,
-          mimeType: selectedFile.type || "application/pdf",
-          fileSize: selectedFile.size,
-          kind,
-        }),
-      });
-
-      if (!presignResponse.ok) {
-        const payload = await presignResponse.json().catch(() => null);
-        throw new Error(payload?.error ?? `Lỗi khởi tạo tải lên (HTTP ${presignResponse.status})`);
+      const mimeType = resolveUploadMimeType(selectedFile);
+      if (!mimeType) {
+        throw new Error("Chỉ chấp nhận tệp định dạng PDF, PNG hoặc JPG.");
       }
 
-      const { fileId, objectKey, uploadUrl } = (await presignResponse.json()) as {
-        fileId: string;
-        objectKey: string;
-        uploadUrl: string;
-      };
+      // Nếu lượt trước đã được cấp reservation, thử hoàn tất trước để tránh PUT lại.
+      if (uploadAttempt) {
+        const priorComplete = await completeUploadAction({
+          contractId,
+          ...uploadAttempt,
+          filename: selectedFile.name,
+          mimeType,
+          fileSize: selectedFile.size,
+          kind,
+          baseContractNumber: kind === "appendix" ? baseContractNumber.trim() : undefined,
+        });
+        if (priorComplete.ok) {
+          toast.success(`Đã tải lên tệp "${selectedFile.name}" thành công`);
+          resetState();
+          onOpenChange(false);
+          onSuccess?.(uploadAttempt.fileId);
+          router.refresh();
+          return;
+        }
+      }
+
+      // 1. Xin URL presigned PUT từ server, tái sử dụng reservation khi retry.
+      const { fileId, objectKey, uploadUrl, uploadReservation } = await requestContractUploadUrl({
+        contractId,
+        filename: selectedFile.name,
+        mimeType,
+        fileSize: selectedFile.size,
+        kind,
+        baseContractNumber: kind === "appendix" ? baseContractNumber.trim() : undefined,
+        fileId: uploadAttempt?.fileId,
+        uploadReservation: uploadAttempt?.uploadReservation,
+      });
+      const attempt = { fileId, objectKey, uploadReservation };
+      setUploadAttempt(attempt);
 
       // 2. Upload tệp trực tiếp lên Cloudflare R2
       await putFileWithProgress(uploadUrl, selectedFile, {
-        contentType: selectedFile.type || "application/pdf",
+        contentType: mimeType,
         onProgress: (p) => setProgress(p.percent),
       });
 
       // 3. Xác thực HEAD và lưu bản ghi vào database
       const completeRes = await completeUploadAction({
         contractId,
-        fileId,
-        objectKey,
+        ...attempt,
         filename: selectedFile.name,
-        mimeType: selectedFile.type || "application/pdf",
+        mimeType,
         fileSize: selectedFile.size,
         kind,
+        baseContractNumber: kind === "appendix" ? baseContractNumber.trim() : undefined,
       });
 
       if (!completeRes.ok) {
@@ -174,8 +210,11 @@ export function UploadContractFileDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent
+        className="sm:max-w-md max-h-[calc(100svh-2rem)] overflow-y-auto"
+        data-testid="upload-contract-file-dialog"
+      >
+        <DialogHeader className="pr-8 text-left">
           <DialogTitle>
             {replacingFileId ? "Tải lên tệp thay thế" : "Thêm tài liệu vào hợp đồng"}
           </DialogTitle>
@@ -194,7 +233,10 @@ export function UploadContractFileDialog({
             </Label>
             <Select
               value={kind}
-              onValueChange={(val: string) => setKind(val as FileKind)}
+              onValueChange={(val: string) => {
+                setKind(val as FileKind);
+                setUploadAttempt(null);
+              }}
               disabled={isUploading}
             >
               <SelectTrigger id="file-kind-select" className="w-full">
@@ -206,6 +248,27 @@ export function UploadContractFileDialog({
               </SelectContent>
             </Select>
           </div>
+
+          {kind === "appendix" && (
+            <div className="space-y-2">
+              <Label htmlFor="appendix-base-contract-number">Số hợp đồng gốc</Label>
+              <Input
+                id="appendix-base-contract-number"
+                value={baseContractNumber}
+                maxLength={100}
+                disabled={isUploading}
+                onChange={(event) => {
+                  setBaseContractNumber(event.target.value);
+                  setUploadAttempt(null);
+                  setError(null);
+                }}
+                placeholder="Nhập số hợp đồng ghi trên phụ lục"
+              />
+              <p className="text-xs text-muted-foreground">
+                Số này phải khớp với hồ sơ hợp đồng đang nhận phụ lục.
+              </p>
+            </div>
+          )}
 
           {/* Vùng chọn tệp */}
           <div className="space-y-2">

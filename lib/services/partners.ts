@@ -11,7 +11,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { canDeleteEntities, BULK_DELETE_LIMIT } from "@/lib/delete-permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { PARTNER_SEARCH_LIMIT } from "@/lib/partner-display";
+import {
+  PARTNERS_PAGE_SIZE_DEFAULT,
+  PARTNER_SEARCH_LIMIT,
+  foldText,
+} from "@/lib/partner-display";
 import {
   buildMergePatch,
   matchExistingPartner,
@@ -87,6 +91,19 @@ export type PartnerContext = {
   organizationId: string;
 };
 
+export { PARTNERS_PAGE_SIZE_DEFAULT };
+export const PARTNERS_PAGE_SIZE_MAX = 500;
+export const PARTNERS_BATCH_SIZE = 1_000;
+const PARTNER_ID_IN_CHUNK_SIZE = 200;
+
+export type PartnersDirectoryPage = {
+  rows: PartnerWithCount[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+};
+
 /**
  * Counts contracts per partner for the given partners.
  *
@@ -104,16 +121,33 @@ export async function countContractsByPartner(
   if (partnerIds.length === 0) return counts;
 
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("contracts")
-    .select("partner_id")
-    .eq("organization_id", organizationId)
-    .is("archived_at", null)
-    .in("partner_id", partnerIds);
 
-  for (const row of (data ?? []) as { partner_id: string | null }[]) {
-    if (!row.partner_id) continue;
-    counts.set(row.partner_id, (counts.get(row.partner_id) ?? 0) + 1);
+  for (let start = 0; start < partnerIds.length; start += PARTNER_ID_IN_CHUNK_SIZE) {
+    const chunk = partnerIds.slice(start, start + PARTNER_ID_IN_CHUNK_SIZE);
+    for (let offset = 0; ; offset += PARTNERS_BATCH_SIZE) {
+      const baseQuery = supabase
+        .from("contracts")
+        .select("id, partner_id")
+        .eq("organization_id", organizationId)
+        .is("archived_at", null)
+        .in("partner_id", chunk)
+        .order("id", { ascending: true });
+
+      const supportsRange = typeof baseQuery.range === "function";
+      const { data } = supportsRange
+        ? await baseQuery.range(offset, offset + PARTNERS_BATCH_SIZE - 1)
+        : await baseQuery;
+
+      const rows = (data ?? []) as { id?: string; partner_id: string | null }[];
+      for (const row of rows) {
+        if (!row.partner_id) continue;
+        counts.set(row.partner_id, (counts.get(row.partner_id) ?? 0) + 1);
+      }
+
+      if (!supportsRange || rows.length < PARTNERS_BATCH_SIZE) {
+        break;
+      }
+    }
   }
 
   return counts;
@@ -123,22 +157,37 @@ export async function countContractsByPartner(
  * The companies of the caller's organization (round 10). Small by design — the
  * seed is two rows — so this returns the whole list for the form and the import.
  */
-export async function listCompanies({
-  organizationId,
-}: PartnerContext): Promise<ServiceResult<Company[]>> {
-  const supabase = await createClient();
+export async function listCompanies(
+  { organizationId }: PartnerContext,
+  options?: { abortSignal?: AbortSignal },
+): Promise<ServiceResult<Company[]>> {
+  const supabase = await createClient(options);
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("companies")
     .select("id, name")
     .eq("organization_id", organizationId)
     .order("name", { ascending: true });
 
-  if (error) {
-    return dbError("listCompanies", error);
+  if (options?.abortSignal) {
+    query = query.abortSignal(options.abortSignal);
   }
 
-  return ok((data ?? []) as Company[]);
+  try {
+    const { data, error } = await query;
+    if (error) {
+      if (options?.abortSignal?.aborted) {
+        return err("db_error", "Yêu cầu danh sách công ty đã bị hủy do quá thời gian");
+      }
+      return dbError("listCompanies", error);
+    }
+    return ok((data ?? []) as Company[]);
+  } catch (error) {
+    if (options?.abortSignal?.aborted) {
+      return err("db_error", "Yêu cầu danh sách công ty đã bị hủy do quá thời gian");
+    }
+    return dbError("listCompanies", error);
+  }
 }
 
 /**
@@ -188,12 +237,21 @@ export async function getCompany(
  *     caller's organization: `getPartner`, `setPartnerStatus`,
  *     `findBlockingTaxCodeConflict`. It skips the second lookup.
  */
-async function companiesForPartnerInternal(partnerId: string): Promise<string[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
+async function companiesForPartnerInternal(
+  partnerId: string,
+  options?: { abortSignal?: AbortSignal },
+): Promise<string[]> {
+  const supabase = await createClient(options);
+  let query = supabase
     .from("partner_companies")
     .select("companies(name)")
     .eq("partner_id", partnerId);
+
+  if (options?.abortSignal) {
+    query = query.abortSignal(options.abortSignal);
+  }
+
+  const { data } = await query;
 
   const names: string[] = [];
   for (const row of (data ?? []) as {
@@ -326,7 +384,7 @@ export async function companyRowsForOnePartner(
   }
 }
 
-/** Bulk company names per partner, one query for a whole page of partners. */
+/** Bulk company names per partner, chunked for arbitrarily large partner sets. */
 export async function companiesForPartners(
   partnerIds: string[],
 ): Promise<Map<string, string[]>> {
@@ -334,18 +392,35 @@ export async function companiesForPartners(
   if (partnerIds.length === 0) return result;
 
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("partner_companies")
-    .select("partner_id, companies(name)")
-    .in("partner_id", partnerIds);
+  for (let start = 0; start < partnerIds.length; start += PARTNER_ID_IN_CHUNK_SIZE) {
+    const chunk = partnerIds.slice(start, start + PARTNER_ID_IN_CHUNK_SIZE);
+    for (let offset = 0; ; offset += PARTNERS_BATCH_SIZE) {
+      const baseQuery = supabase
+        .from("partner_companies")
+        .select("partner_id, company_id, companies(name)")
+        .in("partner_id", chunk)
+        .order("partner_id", { ascending: true })
+        .order("company_id", { ascending: true });
 
-  for (const row of (data ?? []) as {
-    partner_id: string;
-    companies: { name: string } | { name: string }[] | null;
-  }[]) {
-    const embedded = Array.isArray(row.companies) ? row.companies[0] : row.companies;
-    if (!embedded?.name) continue;
-    result.set(row.partner_id, [...(result.get(row.partner_id) ?? []), embedded.name]);
+      const supportsRange = typeof baseQuery.range === "function";
+      const { data } = supportsRange
+        ? await baseQuery.range(offset, offset + PARTNERS_BATCH_SIZE - 1)
+        : await baseQuery;
+
+      const rows = (data ?? []) as {
+        partner_id: string;
+        companies: { name: string } | { name: string }[] | null;
+      }[];
+      for (const row of rows) {
+        const embedded = Array.isArray(row.companies) ? row.companies[0] : row.companies;
+        if (!embedded?.name) continue;
+        result.set(row.partner_id, [...(result.get(row.partner_id) ?? []), embedded.name]);
+      }
+
+      if (!supportsRange || rows.length < PARTNERS_BATCH_SIZE) {
+        break;
+      }
+    }
   }
 
   return result;
@@ -356,11 +431,22 @@ export async function companiesForPartners(
  * failed. The session client has no DELETE grant on `partners`, so this uses the
  * service-role client; if that is unavailable the orphan row is logged and left
  * (the caller still gets the error, so it is never silently half-saved).
+ *
+ * Uses an independent cleanup timeout (default 3,000ms) rather than inheriting
+ * an already-aborted caller signal, ensuring the delete operation actually runs.
  */
-async function deletePartnerRollback(partnerId: string): Promise<void> {
+async function deletePartnerRollback(
+  partnerId: string,
+  options?: { cleanupTimeoutMs?: number },
+): Promise<void> {
+  const signal = AbortSignal.timeout(options?.cleanupTimeoutMs ?? 3_000);
   try {
     const admin = await createAdminClient();
-    await admin.from("partners").delete().eq("id", partnerId);
+    let query = admin.from("partners").delete().eq("id", partnerId);
+    if (signal) {
+      query = query.abortSignal(signal);
+    }
+    await query;
   } catch (error) {
     console.error("[service:createPartner] rollback failed", error);
   }
@@ -370,66 +456,110 @@ async function deletePartnerRollback(partnerId: string): Promise<void> {
  * Every partner of the caller's organization, alphabetically, with its contract
  * count and linked company names.
  *
- * The directory is expected to be small (tens to low hundreds per
- * organization), so this returns the whole list rather than paginating: it feeds
- * a `<select>` / combobox and a filter control, both of which need every option.
+ * A10: Fetches in deterministic 1,000-row batches (`ORDER BY name ASC, id ASC`)
+ * so `/api/partners/export` and service callers never truncate silently at
+ * PostgREST's default 1,000-row ceiling.
  */
 export async function listPartners({
   organizationId,
   contracts,
+  status,
 }: PartnerContext & {
   /** Round 28 — filter by the computed contract count; absent = all. */
   contracts?: "has" | "none";
+  status?: PartnerStatus;
 }): Promise<ServiceResult<PartnerWithCount[]>> {
   const supabase = await createClient();
 
-  // Task 3: Sử dụng RPC get_partners_summary tổng hợp trực tiếp tại DB
-  // (1 query duy nhất thay cho 3 round-trips kéo dữ liệu về JS).
-  // Có fallback an toàn sang truy vấn truyền thống nếu RPC chưa sẵn sàng.
-  const { data: rpcData, error: rpcError } = await supabase.rpc(
-    "get_partners_summary",
-    { org_id: organizationId },
-  );
+  type SummaryRpcRow = PartnerRow & {
+    contract_count: number | string;
+    companies: string[] | null;
+  };
 
-  let withCounts: PartnerWithCount[];
+  let withCounts: PartnerWithCount[] | null = null;
+  const collectedRpcRows: SummaryRpcRow[] = [];
+  let rpcFailed = false;
 
-  if (!rpcError && rpcData) {
-    withCounts = (
-      rpcData as Array<
-        PartnerRow & {
-          contract_count: number | string;
-          companies: string[] | null;
-        }
-      >
-    ).map((row) => ({
-      ...row,
-      contract_count: Number(row.contract_count) || 0,
-      companies: (row.companies ?? []).sort(),
-    }));
-  } else {
-    const query = supabase
-      .from("partners")
-      .select(PARTNER_COLUMNS)
-      .eq("organization_id", organizationId);
+  for (let offset = 0; ; offset += PARTNERS_BATCH_SIZE) {
+    const rpcQuery = supabase.rpc("get_partners_summary", {
+      org_id: organizationId,
+    });
+    const supportsRange = typeof rpcQuery.range === "function";
+    const { data: rpcData, error: rpcError } = supportsRange
+      ? await rpcQuery.range(offset, offset + PARTNERS_BATCH_SIZE - 1)
+      : await rpcQuery;
 
-    const { data, error } = await query.order("name", { ascending: true });
-
-    if (error) {
-      return dbError("listPartners", error);
+    if (rpcError || !Array.isArray(rpcData)) {
+      rpcFailed = true;
+      break;
     }
 
-    const rows = (data ?? []) as PartnerRow[];
+    const batch = rpcData as SummaryRpcRow[];
+    collectedRpcRows.push(...batch);
+    if (!supportsRange || batch.length < PARTNERS_BATCH_SIZE) {
+      break;
+    }
+  }
+
+  if (!rpcFailed) {
+    const seen = new Set<string>();
+    withCounts = [];
+    for (const row of collectedRpcRows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      withCounts.push({
+        ...row,
+        contract_count: Number(row.contract_count) || 0,
+        companies: (row.companies ?? []).sort(),
+      });
+    }
+  } else {
+    const collectedRows: PartnerRow[] = [];
+    const seen = new Set<string>();
+
+    for (let offset = 0; ; offset += PARTNERS_BATCH_SIZE) {
+      const baseQuery = supabase
+        .from("partners")
+        .select(PARTNER_COLUMNS)
+        .eq("organization_id", organizationId)
+        .order("name", { ascending: true })
+        .order("id", { ascending: true });
+
+      const supportsRange = typeof baseQuery.range === "function";
+      const { data, error } = supportsRange
+        ? await baseQuery.range(offset, offset + PARTNERS_BATCH_SIZE - 1)
+        : await baseQuery;
+
+      if (error) {
+        return dbError("listPartners", error);
+      }
+
+      const batch = (data ?? []) as PartnerRow[];
+      for (const row of batch) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        collectedRows.push(row);
+      }
+
+      if (!supportsRange || batch.length < PARTNERS_BATCH_SIZE) {
+        break;
+      }
+    }
+
+    const partnerIds = collectedRows.map((row) => row.id);
     const [counts, companyMap] = await Promise.all([
-      countContractsByPartner(rows.map((row) => row.id), organizationId),
-      companiesForPartners(rows.map((row) => row.id)),
+      countContractsByPartner(partnerIds, organizationId),
+      companiesForPartners(partnerIds),
     ]);
 
-    withCounts = rows.map((row) => ({
+    withCounts = collectedRows.map((row) => ({
       ...row,
       contract_count: counts.get(row.id) ?? 0,
       companies: (companyMap.get(row.id) ?? []).sort(),
     }));
   }
+
+  if (status) withCounts = withCounts.filter((row) => row.status === status);
 
   // Round 28 — the count-based filter runs AFTER the counts are computed
   // (JS filter; the list has no pagination).
@@ -441,6 +571,151 @@ export async function listPartners({
   }
 
   return ok(withCounts);
+}
+
+/**
+ * Paginated & server-filtered directory page for `/partners` (`A10`).
+ *
+ * Uses `get_partners_directory_page` RPC so organizations with > 1,000 partners
+ * paginate cleanly in PostgreSQL while keeping exact total counts.
+ */
+export async function listPartnersDirectoryPage({
+  organizationId,
+  search,
+  status,
+  company,
+  contracts,
+  page = 1,
+  pageSize = PARTNERS_PAGE_SIZE_DEFAULT,
+}: PartnerContext & {
+  search?: string;
+  status?: PartnerStatus;
+  company?: string;
+  contracts?: "has" | "none";
+  page?: number;
+  pageSize?: number;
+}): Promise<ServiceResult<PartnersDirectoryPage>> {
+  const safePageSize = Math.min(
+    Math.max(1, Number.isFinite(pageSize) ? Math.trunc(pageSize) : PARTNERS_PAGE_SIZE_DEFAULT),
+    PARTNERS_PAGE_SIZE_MAX,
+  );
+  let safePage = Math.max(1, Number.isFinite(page) ? Math.trunc(page) : 1);
+  const normalizedSearch = search?.trim() ? search.trim().slice(0, 120) : null;
+  const normalizedCompany = company?.trim() ? company.trim() : null;
+
+  type DirectoryRpcRow = PartnerRow & {
+    contract_count: number | string;
+    companies: string[] | null;
+    total_count: number | string;
+  };
+
+  const supabase = await createClient();
+  const runRpc = async (offset: number) =>
+    supabase.rpc("get_partners_directory_page", {
+      p_org_id: organizationId,
+      p_search: normalizedSearch,
+      p_status: status ?? null,
+      p_company: normalizedCompany,
+      p_contracts: contracts ?? null,
+      p_limit: safePageSize,
+      p_offset: offset,
+    });
+
+  const { data: rpcData, error: rpcError } = await runRpc((safePage - 1) * safePageSize);
+
+  if (rpcError) {
+    // Graceful fallback if the migration has not been applied yet on an ephemeral environment.
+    if (rpcError.code === "PGRST202" || rpcError.message?.includes("get_partners_directory_page")) {
+      const full = await listPartners({ organizationId, status, contracts });
+      if (!full.ok) return full;
+
+      let filtered = full.data;
+      if (normalizedCompany) {
+        filtered = filtered.filter((row) => row.companies.includes(normalizedCompany));
+      }
+      if (normalizedSearch) {
+        const needle = foldText(normalizedSearch);
+        if (needle) {
+          filtered = filtered.filter(
+            (row) =>
+              foldText(row.name).includes(needle) ||
+              foldText(row.tax_code ?? "").includes(needle) ||
+              foldText(row.abbreviation ?? "").includes(needle) ||
+              foldText(row.region ?? "").includes(needle),
+          );
+        }
+      }
+
+      const totalCount = filtered.length;
+      const pageCount = Math.max(1, Math.ceil(totalCount / safePageSize));
+      const clampedPage = Math.min(safePage, pageCount);
+      const start = (clampedPage - 1) * safePageSize;
+      return ok({
+        rows: filtered.slice(start, start + safePageSize),
+        totalCount,
+        page: clampedPage,
+        pageSize: safePageSize,
+        pageCount,
+      });
+    }
+
+    return dbError("listPartnersDirectoryPage", rpcError);
+  }
+
+  let rpcRows = (rpcData ?? []) as DirectoryRpcRow[];
+  if (rpcRows.length === 0 && safePage > 1) {
+    const firstPage = await runRpc(0);
+    if (firstPage.error) {
+      return dbError("listPartnersDirectoryPage", firstPage.error);
+    }
+    const firstRows = (firstPage.data ?? []) as DirectoryRpcRow[];
+    if (firstRows.length === 0) {
+      return ok({
+        rows: [],
+        totalCount: 0,
+        page: 1,
+        pageSize: safePageSize,
+        pageCount: 1,
+      });
+    }
+
+    const totalFromFirst = Number(firstRows[0]?.total_count) || firstRows.length;
+    const lastPage = Math.max(1, Math.ceil(totalFromFirst / safePageSize));
+    safePage = lastPage;
+    if (lastPage === 1) {
+      rpcRows = firstRows;
+    } else {
+      const clampedRes = await runRpc((lastPage - 1) * safePageSize);
+      if (clampedRes.error) {
+        return dbError("listPartnersDirectoryPage", clampedRes.error);
+      }
+      rpcRows = (clampedRes.data ?? []) as DirectoryRpcRow[];
+    }
+  }
+
+  const totalCount = rpcRows.length > 0 ? Number(rpcRows[0]?.total_count) || rpcRows.length : 0;
+  const pageCount = Math.max(1, Math.ceil(totalCount / safePageSize));
+
+  return ok({
+    rows: rpcRows.map((row) => ({
+      id: row.id,
+      organization_id: row.organization_id,
+      name: row.name,
+      address: row.address,
+      tax_code: row.tax_code,
+      region: row.region,
+      abbreviation: row.abbreviation,
+      status: row.status,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      contract_count: Number(row.contract_count) || 0,
+      companies: (row.companies ?? []).sort(),
+    })),
+    totalCount,
+    page: safePage,
+    pageSize: safePageSize,
+    pageCount,
+  });
 }
 
 /** A partner as returned by the quick-search RPC (round 6). */
@@ -460,20 +735,35 @@ export type PartnerSearchRow = Pick<
  */
 export async function searchPartners(
   term: string,
+  options?: { abortSignal?: AbortSignal },
 ): Promise<ServiceResult<PartnerSearchRow[]>> {
-  const supabase = await createClient();
+  const supabase = await createClient(options);
   const query = term.trim().slice(0, 100);
 
-  const { data, error } = await supabase.rpc("search_partners", {
+  let req = supabase.rpc("search_partners", {
     term: query,
     lim: PARTNER_SEARCH_LIMIT,
   });
 
-  if (error) {
-    return dbError("searchPartners", error);
+  if (options?.abortSignal) {
+    req = req.abortSignal(options.abortSignal);
   }
 
-  return ok((data ?? []) as PartnerSearchRow[]);
+  try {
+    const { data, error } = await req;
+    if (error) {
+      if (options?.abortSignal?.aborted) {
+        return err("db_error", "Tìm kiếm đối tác bị hủy do quá thời gian");
+      }
+      return dbError("searchPartners", error);
+    }
+    return ok((data ?? []) as PartnerSearchRow[]);
+  } catch (error) {
+    if (options?.abortSignal?.aborted) {
+      return err("db_error", "Tìm kiếm đối tác bị hủy do quá thời gian");
+    }
+    return dbError("searchPartners", error);
+  }
 }
 
 /** Returns the partner only when it belongs to `organizationId`. */
@@ -515,6 +805,7 @@ export async function getPartner(
 async function findPartnersByTaxCodes(
   taxCodes: string[],
   organizationId: string,
+  options?: { abortSignal?: AbortSignal },
 ): Promise<Map<string, PartnerRow[]>> {
   const result = new Map<string, PartnerRow[]>();
   const unique = [
@@ -525,16 +816,22 @@ async function findPartnersByTaxCodes(
 
   if (unique.length === 0) return result;
 
-  const supabase = await createClient();
+  const supabase = await createClient(options);
 
   // PostgREST URLs have a practical length limit; chunk to stay well inside it.
   for (let start = 0; start < unique.length; start += 100) {
     const chunk = unique.slice(start, start + 100);
-    const { data } = await supabase
+    let query = supabase
       .from("partners")
       .select(PARTNER_COLUMNS)
       .eq("organization_id", organizationId)
       .in("tax_code", chunk);
+
+    if (options?.abortSignal) {
+      query = query.abortSignal(options.abortSignal);
+    }
+
+    const { data } = await query;
 
     for (const row of (data ?? []) as PartnerRow[]) {
       if (!row.tax_code) continue;
@@ -558,8 +855,9 @@ async function findPartnerByTaxCode(
   taxCode: string,
   organizationId: string,
   excludeId?: string,
+  options?: { abortSignal?: AbortSignal },
 ): Promise<PartnerRow | null> {
-  const matches = (await findPartnersByTaxCodes([taxCode], organizationId)).get(
+  const matches = (await findPartnersByTaxCodes([taxCode], organizationId, options)).get(
     taxCode.trim(),
   );
 
@@ -582,13 +880,14 @@ async function findBlockingTaxCodeConflict(
   organizationId: string,
   incomingCompanyNames: string[] | null,
   excludeId?: string,
+  options?: { abortSignal?: AbortSignal },
 ): Promise<PartnerRow | null> {
-  const conflict = await findPartnerByTaxCode(taxCode, organizationId, excludeId);
+  const conflict = await findPartnerByTaxCode(taxCode, organizationId, excludeId, options);
   if (!conflict) return null;
 
   if (incomingCompanyNames === null) return conflict;
 
-  const existingNames = await companiesForPartnerInternal(conflict.id);
+  const existingNames = await companiesForPartnerInternal(conflict.id, options);
   const overlap = existingNames.filter((name) => incomingCompanyNames.includes(name));
   return overlap.length > 0 ? conflict : null;
 }
@@ -619,7 +918,12 @@ function normaliseOptionalText(value: unknown): string | null | undefined {
 export async function createPartner(
   input: unknown,
   { organizationId }: PartnerContext,
+  options?: { abortSignal?: AbortSignal },
 ): Promise<ServiceResult<PartnerDetail>> {
+  if (options?.abortSignal?.aborted) {
+    return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+  }
+
   const parsed = PartnerSchema.safeParse(input);
 
   if (!parsed.success) {
@@ -642,7 +946,7 @@ export async function createPartner(
 
   // Every chosen company must belong to the caller's organization, or the
   // junction would link another tenant's company onto this partner.
-  const companies = await listCompanies({ organizationId });
+  const companies = await listCompanies({ organizationId }, options);
   if (!companies.ok) return companies;
 
   const orgCompanies = companies.data;
@@ -664,6 +968,8 @@ export async function createPartner(
       taxCode,
       organizationId,
       companyNames,
+      undefined,
+      options,
     );
     if (conflict) {
       return err(
@@ -674,54 +980,176 @@ export async function createPartner(
     }
   }
 
-  const supabase = await createClient();
+  const supabase = await createClient(options);
+  let created: PartnerRow | null = null;
 
-  const { data, error } = await supabase
-    .from("partners")
-    .insert({
-      // From the session, never from the request body.
-      organization_id: organizationId,
-      name: parsed.data.name,
-      address,
-      tax_code: taxCode,
-      region,
-      abbreviation,
-      status,
-    })
-    .select(PARTNER_COLUMNS)
-    .single();
+  try {
+    let insertQuery = supabase
+      .from("partners")
+      .insert({
+        // From the session, never from the request body.
+        organization_id: organizationId,
+        name: parsed.data.name,
+        address,
+        tax_code: taxCode,
+        region,
+        abbreviation,
+        status,
+      })
+      .select(PARTNER_COLUMNS);
 
-  if (error) {
-    return dbError("createPartner", error);
+    if (options?.abortSignal) {
+      insertQuery = insertQuery.abortSignal(options.abortSignal);
+    }
+
+    const { data, error } = await insertQuery.single();
+
+    if (error) {
+      if (options?.abortSignal?.aborted) {
+        return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+      }
+      return dbError("createPartner", error);
+    }
+
+    const savedPartner = data as PartnerRow;
+    created = savedPartner;
+
+    // Junction — after the partner row exists. On failure, roll the partner back
+    // so a half-saved partner (present but linked to no company) cannot survive.
+    let junctionQuery = supabase
+      .from("partner_companies")
+      .insert(companyIds.map((companyId) => ({ partner_id: savedPartner.id, company_id: companyId })));
+
+    if (options?.abortSignal) {
+      junctionQuery = junctionQuery.abortSignal(options.abortSignal);
+    }
+
+    const { error: junctionError } = await junctionQuery;
+
+    if (junctionError) {
+      await deletePartnerRollback(created.id, { cleanupTimeoutMs: 3_000 });
+      if (options?.abortSignal?.aborted) {
+        return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+      }
+      return dbError("createPartner", junctionError);
+    }
+
+    return ok({ ...savedPartner, companies: companyNames });
+  } catch (errCatch) {
+    if (created) {
+      await deletePartnerRollback(created.id, { cleanupTimeoutMs: 3_000 });
+    }
+    if (options?.abortSignal?.aborted) {
+      return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+    }
+    return dbError("createPartner", errCatch);
+  }
+}
+
+/**
+ * In-process promise map to deduplicate simultaneous AI partner creations
+ * within the same Node.js instance. Keyed by `${organizationId}:${normalizedName}`.
+ */
+const inFlightAiPartnerCreations = new Map<
+  string,
+  Promise<ServiceResult<AiPartnerLookupResult>>
+>();
+
+export type AiPartnerLookupResult = {
+  id: string;
+  name: string;
+  isNew: boolean;
+};
+
+/**
+ * Atomic partner lookup / creation for AI contract extraction flow.
+ *
+ * Guarantees idempotency and eliminates race conditions when concurrent
+ * actions process contracts with the same partner name or tax code:
+ * 1. Checks in-process mutex to deduplicate concurrent calls within the same process.
+ * 2. Invokes Postgres RPC `find_or_create_partner_for_ai`, which acquires
+ *    transaction-level advisory locks (`pg_advisory_xact_lock`) on both name
+ *    and tax-code domains, and enforces company-aware matching.
+ * 3. Never silently falls back to non-atomic creation.
+ */
+export async function findOrCreatePartnerForAi(
+  input: {
+    name: string;
+    taxCode?: string;
+    address?: string;
+    companyIds: string[];
+  },
+  { organizationId }: PartnerContext,
+  options?: { abortSignal?: AbortSignal },
+): Promise<ServiceResult<AiPartnerLookupResult>> {
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    return err("validation", "Tên đối tác không được để trống");
   }
 
-  const created = data as PartnerRow;
-
-  // Junction — after the partner row exists. On failure, roll the partner back
-  // so a half-saved partner (present but linked to no company) cannot survive.
-  const { error: junctionError } = await supabase
-    .from("partner_companies")
-    .insert(companyIds.map((companyId) => ({ partner_id: created.id, company_id: companyId })));
-
-  if (junctionError) {
-    await deletePartnerRollback(created.id);
-    return dbError("createPartner", junctionError);
+  if (!input.companyIds || input.companyIds.length === 0) {
+    return err("validation", "Chọn ít nhất một công ty cho đối tác");
   }
 
-  // Fire-and-forget: a failed write must never block the create.
-  await recordCurrentUserAudit({
-    action: "create_partner",
-    targetKind: "partner",
-    targetId: created.id,
-    metadata: {
-      name: created.name,
-      taxCode: created.tax_code ?? null,
-      status,
-      companies: companyNames,
-    },
-  });
+  const cleanTax = input.taxCode?.trim() || "";
+  const dedupKey = `${organizationId}:${trimmedName.toLowerCase()}`;
+  const existingInFlight = inFlightAiPartnerCreations.get(dedupKey);
+  if (existingInFlight) {
+    return await existingInFlight;
+  }
 
-  return ok({ ...created, companies: companyNames });
+  const creationPromise = (async (): Promise<ServiceResult<AiPartnerLookupResult>> => {
+    if (options?.abortSignal?.aborted) {
+      return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+    }
+
+    try {
+      const supabase = await createClient(options);
+      let rpcReq = supabase.rpc("find_or_create_partner_for_ai", {
+        p_org_id: organizationId,
+        p_name: trimmedName,
+        p_tax_code: cleanTax || null,
+        p_address: input.address?.trim() || null,
+        p_company_ids: input.companyIds,
+      });
+
+      if (options?.abortSignal) {
+        rpcReq = rpcReq.abortSignal(options.abortSignal);
+      }
+
+      const { data: rpcData, error: rpcError } = await rpcReq;
+
+      if (rpcError) {
+        if (options?.abortSignal?.aborted) {
+          return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+        }
+        return dbError("findOrCreatePartnerForAi", rpcError);
+      }
+
+      if (!Array.isArray(rpcData) || rpcData.length === 0) {
+        return err("db_error", "Không nhận được phản hồi hợp lệ từ hàm tạo đối tác nguyên tử");
+      }
+
+      const row = rpcData[0] as { id: string; name: string; is_new: boolean };
+      return ok({
+        id: row.id,
+        name: row.name,
+        isNew: row.is_new,
+      });
+    } catch (catchedError) {
+      if (options?.abortSignal?.aborted) {
+        return err("db_error", "Yêu cầu tạo đối tác đã bị hủy do quá thời gian");
+      }
+      return dbError("findOrCreatePartnerForAi", catchedError);
+    }
+  })();
+
+  inFlightAiPartnerCreations.set(dedupKey, creationPromise);
+  try {
+    return await creationPromise;
+  } finally {
+    inFlightAiPartnerCreations.delete(dedupKey);
+  }
 }
 
 /**
@@ -777,131 +1205,23 @@ export async function updatePartner(
     return err("validation", "Không có thay đổi nào để lưu");
   }
 
-  // Resolve the company names once, used for the junction write, the round 29
-  // tax-code overlap check and the audit metadata.
-  let companyNames: string[] | null = null;
-  let orgCompanyIds = new Set<string>();
-  let orgCompanies: Company[] = [];
-
-  if (hasCompanies) {
-    const companies = await listCompanies({ organizationId });
-    if (!companies.ok) return companies;
-
-    orgCompanies = companies.data;
-    orgCompanyIds = new Set(orgCompanies.map((company) => company.id));
-
-    const companyIds = parsed.data.companyIds ?? [];
-    const invalidCompany = companyIds.find((id) => !orgCompanyIds.has(id));
-    if (invalidCompany) {
-      return err("validation", "Công ty được chọn không thuộc tổ chức của bạn");
-    }
-    companyNames = orgCompanies
-      .filter((company) => companyIds.includes(company.id))
-      .map((company) => company.name);
-  }
-
-  // Round 29 — the tax-code conflict is company-aware: the same code under a
-  // completely different company is allowed; without companyIds in the payload
-  // (companies untouched) the old strict behaviour stays.
-  if ("tax_code" in patch && patch.tax_code) {
-    const conflict = await findBlockingTaxCodeConflict(
-      patch.tax_code,
-      organizationId,
-      companyNames,
-      id,
-    );
-    if (conflict) {
-      return err(
-        "validation",
-        "Mã số thuế đã được dùng cho đối tác khác trong tổ chức",
-        [{ path: "taxCode", message: `Đã thuộc về "${conflict.name}"` }],
-      );
-    }
-  }
-
   const supabase = await createClient();
-
-  let updated: PartnerRow | null = null;
-
-  if (Object.keys(patch).length > 0) {
-    const { data, error } = await supabase
-      .from("partners")
-      .update(patch)
-      .eq("id", id)
-      .eq("organization_id", organizationId)
-      .select(PARTNER_COLUMNS)
-      .maybeSingle();
-
-    if (error) {
-      return dbError("updatePartner", error);
-    }
-
-    if (!data) {
-      // RLS filtered it, or it is gone. Same answer either way.
-      return err("not_found", "Không tìm thấy đối tác");
-    }
-
-    updated = data as PartnerRow;
-  }
-
-  if (hasCompanies) {
-    const { error: deleteError } = await supabase
-      .from("partner_companies")
-      .delete()
-      .eq("partner_id", id);
-
-    if (deleteError) {
-      return dbError("updatePartner", deleteError);
-    }
-
-    const companyIds = parsed.data.companyIds ?? [];
-    if (companyIds.length > 0) {
-      const { error: insertError } = await supabase
-        .from("partner_companies")
-        .insert(companyIds.map((companyId) => ({ partner_id: id, company_id: companyId })));
-
-      if (insertError) {
-        return dbError("updatePartner", insertError);
-      }
-    }
-  } else {
-    companyNames = await companiesForPartnerInternal(id);
-  }
-
-  if (!updated) {
-    // Only the companies changed; read the partner row for the return value.
-    const { data } = await supabase
-      .from("partners")
-      .select(PARTNER_COLUMNS)
-      .eq("id", id)
-      .eq("organization_id", organizationId)
-      .maybeSingle();
-
-    if (!data) {
-      return err("not_found", "Không tìm thấy đối tác");
-    }
-    updated = data as PartnerRow;
-  }
-
-  const finalNames = (companyNames ?? []).sort();
-
-  const changed = Object.keys(patch).map((key) =>
-    key === "tax_code" ? "taxCode" : key,
-  );
-  if (hasCompanies) changed.push("companies");
-
-  await recordCurrentUserAudit({
-    action: "update_partner",
-    targetKind: "partner",
-    targetId: updated.id,
-    metadata: {
-      name: updated.name,
-      changed,
-      ...(hasCompanies ? { companies: finalNames } : {}),
-    },
+  const { data, error } = await supabase.rpc("update_partner_atomic", {
+    p_id: id, p_organization_id: organizationId, p_patch: patch,
+    p_company_ids: hasCompanies ? [...new Set(parsed.data.companyIds)] : null,
   });
+  if (error) {
+    if (error.code === "23505") {
+      return err("validation", "Mã số thuế đã được dùng cho đối tác khác trong cùng công ty", [
+        { path: "taxCode", message: "Mã số thuế bị trùng trong công ty được chọn" },
+      ]);
+    }
+    return dbError("updatePartner", error);
+  }
+  if (!data) return err("not_found", "Không tìm thấy đối tác");
+  const updated = data as PartnerDetail;
 
-  return ok({ ...updated, companies: finalNames });
+  return ok(updated);
 }
 
 /**
@@ -935,13 +1255,6 @@ export async function setPartnerStatus(
   const updated = data as PartnerRow;
   const companies = await companiesForPartnerInternal(id);
 
-  await recordCurrentUserAudit({
-    action: "set_partner_status",
-    targetKind: "partner",
-    targetId: updated.id,
-    metadata: { to: status, name: updated.name },
-  });
-
   return ok({ ...updated, companies });
 }
 
@@ -964,6 +1277,113 @@ export type PartnerImportServiceRow = Pick<
 >;
 
 /**
+ * Loads only candidate existing partners that could possibly match the incoming
+ * Excel import batch on folded tax code or folded name (`A10`), avoiding
+ * full-directory scans and > 1,000-row truncation on large tenants.
+ */
+async function loadCandidateMergePartners(
+  rows: PartnerImportServiceRow[],
+  organizationId: string,
+): Promise<ServiceResult<MergeablePartner[]>> {
+  const foldedTaxCodes = [
+    ...new Set(
+      rows
+        .map((row) => foldText(row.taxCode ?? ""))
+        .filter((value) => value.length > 0),
+    ),
+  ];
+  const foldedNames = [
+    ...new Set(
+      rows
+        .map((row) => foldText(row.name ?? ""))
+        .filter((value) => value.length > 0),
+    ),
+  ];
+
+  if (foldedTaxCodes.length === 0 && foldedNames.length === 0) {
+    return ok([]);
+  }
+
+  const supabase = await createClient();
+  const byId = new Map<string, PartnerRow>();
+
+  const fallbackToFullDirectory = async (): Promise<ServiceResult<MergeablePartner[]>> => {
+    const directory = await listPartners({ organizationId });
+    if (!directory.ok) return directory;
+    return ok(
+      directory.data.map((partner) => ({
+        id: partner.id,
+        name: partner.name,
+        tax_code: partner.tax_code,
+        abbreviation: partner.abbreviation,
+        region: partner.region,
+        address: partner.address,
+        status: partner.status,
+        companies: partner.companies,
+      })),
+    );
+  };
+
+  for (let start = 0; start < foldedTaxCodes.length; start += 100) {
+    const chunk = foldedTaxCodes.slice(start, start + 100);
+    const { data, error } = await supabase
+      .from("partners")
+      .select(PARTNER_COLUMNS)
+      .eq("organization_id", organizationId)
+      .in("tax_code_folded", chunk);
+
+    if (error) {
+      if (error.code === "42703" || error.message?.includes("folded")) {
+        return fallbackToFullDirectory();
+      }
+      return dbError("loadCandidateMergePartners", error);
+    }
+
+    for (const row of (data ?? []) as PartnerRow[]) {
+      byId.set(row.id, row);
+    }
+  }
+
+  for (let start = 0; start < foldedNames.length; start += 100) {
+    const chunk = foldedNames.slice(start, start + 100);
+    const { data, error } = await supabase
+      .from("partners")
+      .select(PARTNER_COLUMNS)
+      .eq("organization_id", organizationId)
+      .in("name_folded", chunk);
+
+    if (error) {
+      if (error.code === "42703" || error.message?.includes("folded")) {
+        return fallbackToFullDirectory();
+      }
+      return dbError("loadCandidateMergePartners", error);
+    }
+
+    for (const row of (data ?? []) as PartnerRow[]) {
+      byId.set(row.id, row);
+    }
+  }
+
+  const candidates = [...byId.values()].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
+  const companyMap = await companiesForPartners(candidates.map((row) => row.id));
+
+  return ok(
+    candidates.map((partner) => ({
+      id: partner.id,
+      name: partner.name,
+      tax_code: partner.tax_code,
+      abbreviation: partner.abbreviation,
+      region: partner.region,
+      address: partner.address,
+      status: partner.status,
+      companies: (companyMap.get(partner.id) ?? []).sort(),
+    })),
+  );
+}
+
+/**
  * Preview — round 25: predicts, for every valid row, whether the import will
  * CREATE a partner ("Thêm mới") or MERGE into an existing one ("Cập nhật"),
  * WITHOUT writing anything.
@@ -977,19 +1397,10 @@ export async function previewPartnerImport(
   rows: PartnerImportServiceRow[],
   { organizationId }: PartnerContext,
 ): Promise<ServiceResult<PartnerImportRowReport[]>> {
-  const directory = await listPartners({ organizationId });
-  if (!directory.ok) return directory;
+  const candidates = await loadCandidateMergePartners(rows, organizationId);
+  if (!candidates.ok) return candidates;
 
-  const existing: MergeablePartner[] = directory.data.map((partner) => ({
-    id: partner.id,
-    name: partner.name,
-    tax_code: partner.tax_code,
-    abbreviation: partner.abbreviation,
-    region: partner.region,
-    address: partner.address,
-    status: partner.status,
-    companies: partner.companies,
-  }));
+  const existing: MergeablePartner[] = [...candidates.data];
 
   return ok(
     rows.map((row): PartnerImportRowReport => {
@@ -1074,22 +1485,12 @@ export async function importPartners(
     companies.data.map((company) => [company.name.trim().toLowerCase(), company.id]),
   );
 
-  // The merge needs the whole directory. One query for the batch keeps it
-  // simple; the matching itself is pure (lib/partner-merge.ts). The directory
-  // list is the same query the partners page runs.
-  const directory = await listPartners({ organizationId });
-  if (!directory.ok) return directory;
+  // A10: Load only candidate existing partners matching the batch's folded
+  // tax codes or folded names (with company links hydrated).
+  const candidates = await loadCandidateMergePartners(rows, organizationId);
+  if (!candidates.ok) return candidates;
 
-  const existing: MergeablePartner[] = directory.data.map((partner) => ({
-    id: partner.id,
-    name: partner.name,
-    tax_code: partner.tax_code,
-    abbreviation: partner.abbreviation,
-    region: partner.region,
-    address: partner.address,
-    status: partner.status,
-    companies: partner.companies,
-  }));
+  const existing: MergeablePartner[] = [...candidates.data];
 
   const supabase = await createClient();
   const results: PartnerImportRowReport[] = [];
@@ -1149,7 +1550,7 @@ export async function importPartners(
     try {
       if (match) {
         // MERGE — overwrite the matched partner.
-        const { patch, changed, companiesToAdd } = buildMergePatch(match, incoming);
+        const { patch, companiesToAdd } = buildMergePatch(match, incoming);
 
         if (Object.keys(patch).length > 0) {
           const { error: updateError } = await supabase
@@ -1187,15 +1588,6 @@ export async function importPartners(
               continue;
             }
           }
-        }
-
-        if (changed.length > 0) {
-          await recordCurrentUserAudit({
-            action: "update_partner",
-            targetKind: "partner",
-            targetId: match.id,
-            metadata: { name: patch.name ?? match.name, changed },
-          });
         }
 
         // Keep the in-memory directory in sync so a later row in the SAME file
@@ -1306,7 +1698,7 @@ export async function deletePartner(
 ): Promise<ServiceResult<{ id: string }>> {
   const user = await getCurrentUser();
   if (!user) return err("unauthenticated", "Bạn cần đăng nhập");
-  if (!canDeleteEntities(user.email)) {
+  if (!canDeleteEntities(user)) {
     return err("forbidden", "Không có quyền xoá đối tác");
   }
 
@@ -1359,7 +1751,7 @@ export async function deletePartners(
 ): Promise<ServiceResult<{ results: BulkDeleteItem[] }>> {
   const user = await getCurrentUser();
   if (!user) return err("unauthenticated", "Bạn cần đăng nhập");
-  if (!canDeleteEntities(user.email)) {
+  if (!canDeleteEntities(user)) {
     return err("forbidden", "Không có quyền xoá đối tác");
   }
 

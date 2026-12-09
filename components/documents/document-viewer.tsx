@@ -15,6 +15,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import {
+  downloadFileFromUrl,
   formatPdfErrorMessage,
   isImageMime,
   isPdfMime,
@@ -48,6 +49,8 @@ export function DocumentViewer({
   files,
   initialViewUrl = null,
   initialSelectedId = null,
+  canDelete = false,
+  readOnly = false,
 }: {
   contractId?: string;
   files: SelectableFile[];
@@ -55,6 +58,8 @@ export function DocumentViewer({
   initialViewUrl?: ViewUrl | null;
   /** `?file=<id>` deep link, validated by the page. */
   initialSelectedId?: string | null;
+  canDelete?: boolean;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const firstId = initialSelectedId ?? files[0]?.id ?? null;
@@ -67,7 +72,7 @@ export function DocumentViewer({
   const [isDeleting, setIsDeleting] = useState(false);
 
   const handleDeleteFile = async (file: SelectableFile) => {
-    if (!contractId) return;
+    if (!contractId || readOnly || !canDelete) return;
     const confirmed = window.confirm(
       `Bạn có chắc chắn muốn xoá tệp "${file.original_filename}" khỏi hợp đồng này không?`,
     );
@@ -86,6 +91,22 @@ export function DocumentViewer({
       toast.error("Không thể xoá tệp. Vui lòng thử lại.");
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleDownloadFile = async (file: SelectableFile) => {
+    try {
+      let downloadUrl: string;
+      if (loaded && loaded.fileId === file.id && current) {
+        downloadUrl = current.viewUrl;
+      } else {
+        const signed = await requestViewUrl(file.id);
+        downloadUrl = signed.viewUrl;
+      }
+      toast.info(`Đang tải tệp "${file.original_filename}"...`);
+      await downloadFileFromUrl(downloadUrl, file.original_filename);
+    } catch {
+      toast.error("Không thể tải tệp xuống. Vui lòng thử lại.");
     }
   };
 
@@ -194,21 +215,22 @@ export function DocumentViewer({
   }
 
   return (
-    <div className="flex h-full min-h-[28rem] flex-col overflow-hidden rounded-xl shadow-sm lg:flex-row">
+    <div className="flex h-full min-h-[28rem] flex-col overflow-hidden rounded-xl border bg-card shadow-sm lg:flex-row">
       <DocumentSelector
         files={files}
         selectedId={selectedId}
         onSelect={selectFile}
         disabled={loading || isDeleting}
         onAddFile={
-          contractId
+          contractId && !readOnly
             ? () => {
                 setReplacingFile(null);
                 setUploadModalOpen(true);
               }
             : undefined
         }
-        onDeleteFile={contractId ? handleDeleteFile : undefined}
+        onDeleteFile={contractId && canDelete && !readOnly ? handleDeleteFile : undefined}
+        onDownloadFile={handleDownloadFile}
       />
 
       <div className="min-h-0 min-w-0 flex-1">
@@ -219,7 +241,7 @@ export function DocumentViewer({
               <AlertDescription className="space-y-3">
                 <p>{formatPdfErrorMessage(error)}</p>
                 <div className="flex flex-wrap gap-2">
-                  {contractId && selected && (
+                  {contractId && selected && canDelete && !readOnly && (
                     <Button
                       type="button"
                       size="sm"
@@ -253,9 +275,10 @@ export function DocumentViewer({
           <ViewerErrorBoundary onRetry={handleSignatureExpired}>
             <PdfPanel
               url={current.viewUrl}
+              fileName={selected.original_filename}
               onSignatureExpired={handleSignatureExpired}
               onUploadReplacement={
-                contractId && selected
+                contractId && selected && canDelete && !readOnly
                   ? () => {
                       setReplacingFile({ id: selected.id, name: selected.original_filename });
                       setUploadModalOpen(true);
@@ -273,7 +296,7 @@ export function DocumentViewer({
         )}
       </div>
 
-      {contractId && (
+      {contractId && !readOnly && (
         <UploadContractFileDialog
           contractId={contractId}
           open={uploadModalOpen}

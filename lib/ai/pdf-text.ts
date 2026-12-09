@@ -1,112 +1,190 @@
 import "server-only";
-import path from "path";
+
+import {
+  isUsableContractPdfText,
+  MIN_PDF_TEXT_LENGTH,
+  PDF_TEXT_MAX_CHARACTERS,
+  PDF_TEXT_MAX_PAGES,
+  type PdfTextLimits,
+  type PdfTextResult,
+  type UsableTextOptions,
+} from "./pdf-text-shared";
+
+export {
+  isUsableContractPdfText,
+  PDF_TEXT_MAX_CHARACTERS,
+  PDF_TEXT_MAX_PAGES,
+  type PdfTextLimits,
+  type PdfTextResult,
+  type UsableTextOptions,
+};
+
+const TIMEOUT_MS = 8_000;
 
 /**
- * Trích văn bản chọn được từ PDF bằng PDF.js.
- * Dùng legacy build cho Node.js (tránh warning).
- *
- * Chiến lược:
- * 1. Load PDF với PDF.js (chỉ server-side).
- * 2. Quét N trang đầu để tìm text.
- * 3. Nếu tổng text length >= minTextLength → có text layer → trả về text.
- * 4. Nếu không → có thể là scan → trả về null (dùng luồng base64).
- *
- * Lazy initialization: worker chỉ được khởi tạo khi function được gọi lần đầu.
- * Điều này tránh lỗi "Invalid PDF structure" khi module được import trong test
- * với buffer không phải PDF thật.
- */
-
-type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
-let _pdfjsLib: PdfJsLib | null = null;
-
-async function getPdfJs(): Promise<PdfJsLib> {
-  if (_pdfjsLib) return _pdfjsLib;
-
-  const pdfjsLib = await import("pdfjs-dist/legacy/build/pdf.mjs");
-
-  try {
-    const workerPath = path.resolve(
-      require.resolve("pdfjs-dist/legacy/build/pdf.mjs"),
-      "..",
-      "pdf.worker.mjs",
-    );
-    pdfjsLib.GlobalWorkerOptions.workerSrc = `file:///${workerPath.replace(/\\/g, "/")}`;
-  } catch {
-    // fallback nếu không resolve được workerPath
-  }
-
-  _pdfjsLib = pdfjsLib;
-  return pdfjsLib;
-}
-
-export interface PdfTextResult {
-  text: string;
-  pageCount: number;
-}
-
-const DEFAULT_MAX_PAGES = 3;
-const DEFAULT_MIN_TEXT_LENGTH = 100;
-
-/**
- * Trích văn bản từ PDF.
- *
- * @param buffer - Buffer của file PDF.
- * @param options.maxPages - Số trang tối đa cần quét (mặc định 3).
- * @param options.minTextLength - Độ dài text tối thiểu để coi là có text layer (mặc định 100).
- * @returns { text, pageCount } nếu có text layer, hoặc null nếu có thể là scan / lỗi.
+ * Trích xuất văn bản thuần từ PDF có text layer trên máy chủ Node.js.
+ * Dùng pdfjs-dist@6.x legacy build.
  */
 export async function extractPdfText(
   buffer: Buffer,
-  options?: { maxPages?: number; minTextLength?: number },
+  timeoutMs: number = TIMEOUT_MS,
+  limits: PdfTextLimits = {},
 ): Promise<PdfTextResult | null> {
-  const maxPages = options?.maxPages ?? DEFAULT_MAX_PAGES;
-  const minTextLength = options?.minTextLength ?? DEFAULT_MIN_TEXT_LENGTH;
+  if (!buffer || buffer.length === 0) return null;
+
+  const maxPages = Math.max(1, Math.floor(limits.maxPages ?? PDF_TEXT_MAX_PAGES));
+  const maxCharacters = Math.max(
+    MIN_PDF_TEXT_LENGTH,
+    Math.floor(limits.maxCharacters ?? PDF_TEXT_MAX_CHARACTERS),
+  );
+
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let isCancelled = false;
+  let loadingTask: { destroy?: () => Promise<void> } | undefined;
+  let currentPdf: { destroy?: () => Promise<void> } | undefined;
 
   try {
-    const pdfjsLib = await getPdfJs();
-    const uint8 = new Uint8Array(buffer);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        isCancelled = true;
+        if (loadingTask && typeof loadingTask.destroy === "function") {
+          loadingTask.destroy().catch(() => {});
+        }
+        if (currentPdf && typeof currentPdf.destroy === "function") {
+          currentPdf.destroy().catch(() => {});
+        }
+        reject(new Error("PDF parse timeout"));
+      }, Math.max(50, timeoutMs));
+    });
 
-    const pdf = await pdfjsLib.getDocument({
-      data: uint8,
-      useSystemFonts: true,
-      disableFontFace: true,
-    }).promise;
+    const parseProcess = async (): Promise<PdfTextResult | null> => {
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      if (isCancelled) {
+        return null;
+      }
 
-    const pageCount = pdf.numPages;
-    const pagesToScan = Math.min(pageCount, maxPages);
+      try {
+        pdfjs.GlobalWorkerOptions.workerSrc = "pdfjs-dist/legacy/build/pdf.worker.mjs";
+      } catch {
+        // ignore — fallback về fake worker
+      }
 
-    let totalText = "";
+      if (isCancelled) {
+        return null;
+      }
 
-    for (let i = 1; i <= pagesToScan; i++) {
-      const page = await pdf.getPage(i);
-      const textContent = await page.getTextContent();
-      const pageText = textContent.items
-        .map((item) => ("str" in item ? item.str : ""))
-        .join(" ")
-        .trim();
+      loadingTask = pdfjs.getDocument({
+        data: new Uint8Array(buffer),
+        useSystemFonts: true,
+        disableFontFace: true,
+        verbosity: 0,
+      });
 
-      totalText += pageText + "\n";
-    }
+      const pdf = await (loadingTask as {
+        promise: Promise<{
+          numPages: number;
+          getPage: (i: number) => Promise<{
+            getTextContent: () => Promise<{ items: Array<{ str?: string }> }>;
+          }>;
+          destroy?: () => Promise<void>;
+        }>;
+      }).promise;
 
-    // Đủ text → có text layer → dùng được
-    if (totalText.length >= minTextLength) {
-      return { text: totalText.trim(), pageCount };
-    }
+      currentPdf = pdf;
+      if (isCancelled) {
+        if (pdf && typeof pdf.destroy === "function") {
+          pdf.destroy().catch(() => {});
+        }
+        return null;
+      }
 
-    return null; // Text ít quá → có thể là scan
+      const pageTexts: string[] = [];
+      const pageCharCounts: number[] = [];
+      let outputCharacters = 0;
+      let textTruncated = false;
+      const pagesToRead = Math.min(pdf.numPages, maxPages);
+      for (let i = 1; i <= pagesToRead; i++) {
+        if (isCancelled) {
+          if (pdf && typeof pdf.destroy === "function") {
+            pdf.destroy().catch(() => {});
+          }
+          return null;
+        }
+        const page = await pdf.getPage(i);
+        if (isCancelled) {
+          if (pdf && typeof pdf.destroy === "function") {
+            pdf.destroy().catch(() => {});
+          }
+          return null;
+        }
+        const content = await page.getTextContent();
+        if (isCancelled) {
+          if (pdf && typeof pdf.destroy === "function") {
+            pdf.destroy().catch(() => {});
+          }
+          return null;
+        }
+        const itemTexts: string[] = [];
+        let pageCharacters = 0;
+        for (const item of content.items) {
+          if (!("str" in item) || typeof item.str !== "string" || !item.str) continue;
+          const separator = itemTexts.length > 0 ? " " : "";
+          const pageSeparator = pageTexts.length > 0 && itemTexts.length === 0 ? "\n\n" : "";
+          const remaining = maxCharacters - outputCharacters - pageCharacters - separator.length - pageSeparator.length;
+          if (remaining <= 0) {
+            textTruncated = true;
+            break;
+          }
+          const value = item.str.slice(0, remaining);
+          itemTexts.push(value);
+          pageCharacters += separator.length + value.length;
+          if (value.length < item.str.length) {
+            textTruncated = true;
+            break;
+          }
+        }
+
+        const pageText = itemTexts.join(" ").trim();
+        pageCharCounts.push(pageText.length);
+        if (pageText) {
+          const pageSeparator = pageTexts.length > 0 ? "\n\n" : "";
+          const remaining = maxCharacters - outputCharacters - pageSeparator.length;
+          const boundedPageText = pageText.slice(0, Math.max(0, remaining));
+          if (boundedPageText) {
+            pageTexts.push(boundedPageText);
+            outputCharacters += pageSeparator.length + boundedPageText.length;
+          }
+          if (boundedPageText.length < pageText.length) textTruncated = true;
+        }
+
+        if (textTruncated) {
+          break;
+        }
+      }
+
+      if (pdf && typeof pdf.destroy === "function") {
+        pdf.destroy().catch(() => {});
+      }
+
+      const isTruncated = pdf.numPages > pagesToRead || textTruncated;
+      let fullText = pageTexts.join("\n\n").trim();
+      if (isTruncated) {
+        const note = `\n\n[Lưu ý: Nội dung đã được giới hạn ở ${pagesToRead} trang đầu và tối đa ${maxCharacters} ký tự.]`;
+        fullText = `${fullText.slice(0, Math.max(0, maxCharacters - note.length))}${note}`;
+      }
+      if (fullText.length < MIN_PDF_TEXT_LENGTH) {
+        return null;
+      }
+
+      return { text: fullText, pageCount: pdf.numPages, isTruncated, pageCharCounts };
+    };
+
+    return await Promise.race([parseProcess(), timeoutPromise]);
   } catch {
-    // PDF không hợp lệ hoặc lỗi đọc → fallback xuống base64
     return null;
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
   }
-}
-
-/**
- * Kiểm tra nhanh PDF có text layer không.
- */
-export async function hasPdfTextLayer(
-  buffer: Buffer,
-  options?: { maxPages?: number; minTextLength?: number },
-): Promise<boolean> {
-  const result = await extractPdfText(buffer, options);
-  return result !== null;
 }

@@ -1,12 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { OBJECT_KEY_PREFIX, buildObjectKey, isObjectKeyFor, sanitizeFilename } from "@/lib/r2/keys";
+import {
+  AI_TEMP_OBJECT_KEY_PREFIX,
+  OBJECT_KEY_PREFIX,
+  STAGING_OBJECT_KEY_PREFIX,
+  buildAiTempObjectKey,
+  buildObjectKey,
+  buildStagingObjectKey,
+  isObjectKeyFor,
+  isOwnedAiTempObjectKey,
+  isStagingObjectKeyFor,
+  sanitizeFilename,
+  stagingKeyToFinalObjectKey,
+} from "@/lib/r2/keys";
 import {
   UPLOAD_URL_TTL_SECONDS,
   VIEW_URL_TTL_MAX_SECONDS,
   VIEW_URL_TTL_MIN_SECONDS,
   VIEW_URL_TTL_SECONDS,
   clampViewTtl,
+  createUploadUrl,
 } from "@/lib/r2/presign";
 
 /**
@@ -176,6 +189,59 @@ describe("isObjectKeyFor — M8 hardening, fix 3", () => {
   });
 });
 
+describe("staging object keys (A03)", () => {
+  const parts = { organizationId: ORG, contractId: CONTRACT, fileId: FILE };
+
+  it("builds uploads-staging/{org}/{contract}/{file}/{filename} and promotes cleanly to contracts/", () => {
+    const stagingKey = buildStagingObjectKey({ ...parts, filename: "Hợp đồng mẫu.pdf" });
+    expect(stagingKey).toBe(`${STAGING_OBJECT_KEY_PREFIX}/${ORG}/${CONTRACT}/${FILE}/Hợp-đồng-mẫu.pdf`);
+    expect(isStagingObjectKeyFor(stagingKey, parts)).toBe(true);
+    expect(isObjectKeyFor(stagingKey, parts)).toBe(false);
+
+    const finalKey = stagingKeyToFinalObjectKey(stagingKey, parts);
+    expect(finalKey).toBe(`contracts/${ORG}/${CONTRACT}/${FILE}/Hợp-đồng-mẫu.pdf`);
+  });
+
+  it("refuses canonical contracts/ keys or path traversal in stagingKeyToFinalObjectKey", () => {
+    const canonical = buildObjectKey({ ...parts, filename: "doc.pdf" });
+    expect(isStagingObjectKeyFor(canonical, parts)).toBe(false);
+    expect(stagingKeyToFinalObjectKey(canonical, parts)).toBeNull();
+    expect(
+      stagingKeyToFinalObjectKey(`uploads-staging/${ORG}/${CONTRACT}/${FILE}/../doc.pdf`, parts),
+    ).toBeNull();
+  });
+});
+
+describe("AI temp object keys (A08)", () => {
+  const USER_A = "aaaaaaaa-0000-4000-8000-000000000001";
+  const USER_B = "aaaaaaaa-0000-4000-8000-000000000002";
+
+  it("scopes AI temp uploads to ai-temp/{orgId}/{userId}/{fileId}/{filename} and enforces user ownership", () => {
+    const key = buildAiTempObjectKey({
+      organizationId: ORG,
+      userId: USER_A,
+      fileId: FILE,
+      filename: "Hợp đồng scan.pdf",
+    });
+
+    expect(key).toBe(`${AI_TEMP_OBJECT_KEY_PREFIX}/${ORG}/${USER_A}/${FILE}/Hợp-đồng-scan.pdf`);
+    expect(isOwnedAiTempObjectKey(key, { organizationId: ORG, userId: USER_A })).toBe(true);
+    expect(isOwnedAiTempObjectKey(key, { organizationId: ORG, userId: USER_B })).toBe(false);
+    expect(
+      isOwnedAiTempObjectKey(key, {
+        organizationId: "22222222-2222-2222-2222-222222222222",
+        userId: USER_A,
+      }),
+    ).toBe(false);
+    expect(
+      isOwnedAiTempObjectKey(`ai-temp/${ORG}/${FILE}/legacy-without-user.pdf`, {
+        organizationId: ORG,
+        userId: USER_A,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("presigned URL TTLs (plan section 60)", () => {
   it("clamps a view TTL into the 5-15 minute window", () => {
     expect(clampViewTtl(1)).toBe(VIEW_URL_TTL_MIN_SECONDS);
@@ -205,3 +271,35 @@ describe("presigned URL TTLs (plan section 60)", () => {
     expect(UPLOAD_URL_TTL_SECONDS).toBeLessThanOrEqual(VIEW_URL_TTL_MAX_SECONDS);
   });
 });
+
+describe("createUploadUrl (AWS SigV4 Content-Length binding)", () => {
+  const origEnv = { ...process.env };
+
+  beforeAll(() => {
+    process.env.R2_ACCOUNT_ID = "mock-account";
+    process.env.R2_ENDPOINT = "https://mock-account.r2.cloudflarestorage.com";
+    process.env.R2_BUCKET_NAME = "mock-bucket";
+    process.env.R2_ACCESS_KEY_ID = "mock-access-key";
+    process.env.R2_SECRET_ACCESS_KEY = "mock-secret-access-key";
+  });
+
+  afterAll(() => {
+    process.env = origEnv;
+  });
+
+  it("ký Content-Length vào X-Amz-SignedHeaders khi truyền contentLength", async () => {
+    const url = await createUploadUrl("test-prefix/test.pdf", "application/pdf", 1024);
+    const parsed = new URL(url);
+    const signedHeaders = parsed.searchParams.get("X-Amz-SignedHeaders");
+    expect(signedHeaders).toBe("content-length;host");
+  });
+
+  it("không ký Content-Length khi không truyền contentLength", async () => {
+    const url = await createUploadUrl("test-prefix/test.pdf", "application/pdf");
+    const parsed = new URL(url);
+    const signedHeaders = parsed.searchParams.get("X-Amz-SignedHeaders");
+    expect(signedHeaders).toBe("host");
+    expect(signedHeaders).not.toContain("content-length");
+  });
+});
+

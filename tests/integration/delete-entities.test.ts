@@ -12,6 +12,7 @@ import {
   destroySecondTenant,
   hasR2,
   r2Client,
+  runStorageCleanup,
   signInAs,
   sweepTestRows,
   type TestSession,
@@ -76,7 +77,12 @@ async function createPrivilegedAdmin(
   }
   await admin
     .from("profiles")
-    .update({ organization_id: organizationId, role: "admin", is_active: true })
+    .update({
+      organization_id: organizationId,
+      role: "admin",
+      is_active: true,
+      can_manage_archived: true,
+    })
     .eq("id", data.user.id);
   return signInAs(PRIVILEGED_EMAIL, password);
 }
@@ -125,10 +131,17 @@ suite("delete contract/partner (round 19)", () => {
     const contractId = (created.data as { id: string }).id;
 
     // One real object in R2.
-    const fileId = crypto.randomUUID();
-    const filename = `${TEST_PREFIX}xoá.pdf`;
-    const objectKey = `contracts/${ORG_B}/${contractId}/${fileId}/${filename}`;
+    const filename = `${TEST_PREFIX}xoa.pdf`;
     const body = Buffer.from(`%PDF-1.4\n% ${stamp}\n%%EOF\n`, "latin1");
+    const issued = await fetch(`${BASE_URL}/api/files/upload-url`, {
+      method: "POST",
+      headers: { cookie: privileged.cookie, "content-type": "application/json" },
+      body: JSON.stringify({ contractId, filename, mimeType: "application/pdf", fileSize: body.length }),
+    });
+    expect(issued.status).toBe(200);
+    const { fileId, objectKey, uploadReservation } = await issued.json() as {
+      fileId: string; objectKey: string; uploadReservation: string;
+    };
     await r2Client().send(
       new PutObjectCommand({
         Bucket: bucketName(),
@@ -141,17 +154,23 @@ suite("delete contract/partner (round 19)", () => {
       contractId,
       fileId,
       objectKey,
+      uploadReservation,
       filename,
       mimeType: "application/pdf",
       fileSize: body.length,
     });
     expect(completed.ok).toBe(true);
-    expect(await objectExists(objectKey)).toBe(true);
+    expect(objectKey.startsWith("uploads-staging/")).toBe(true);
+    const persistedKey = (completed.data as { object_key: string }).object_key;
+    expect(persistedKey.startsWith("contracts/")).toBe(true);
+    expect(await objectExists(persistedKey)).toBe(true);
 
     const deleted = await probe(privileged, "delete_contract", { id: contractId });
     expect(deleted.ok).toBe(true);
+    await runStorageCleanup(privileged);
 
     // R2 object, file row and contract row are all gone.
+    expect(await objectExists(persistedKey)).toBe(false);
     expect(await objectExists(objectKey)).toBe(false);
     const { data: fileRows } = await admin
       .from("contract_files")

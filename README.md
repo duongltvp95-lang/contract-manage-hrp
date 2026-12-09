@@ -169,18 +169,26 @@ dependency and no vendored copy in `public/`.
 
 ## Tests
 
-Three suites, deliberately separated by what they need (plan sections 96, 100):
+Three suites cover different boundaries:
 
-| Command | What it covers | Needs |
-| --- | --- | --- |
-| `pnpm test` | Unit: shared Zod schemas, list-query parsing, expiry presets, date and byte formatting, signed-URL refresh policy, object-key rules, TTL clamping, rate-limit policy | nothing |
-| `pnpm test:integration` | RLS isolation, the file API's authorization (including plan section 101), and the rate limit returning a real 429 — against **live Supabase** and a real Next server | `.env.local` |
-| `pnpm test:e2e` | The plan section 100 matrix in a real browser: login/logout, create/edit/archive, PDF+JPG+PNG upload, multi-file, progress, retry, search, filters, pagination, PDF navigation and zoom, image preview, document switching, signed-URL refresh, cross-org DB and R2 | `.env.local` |
+- `pnpm test`: unit tests without backend credentials.
+- `pnpm test:integration`: real route handlers, Supabase and R2 on a **dedicated test backend**.
+- `pnpm test:e2e`: browser workflows on the same dedicated backend with a separate local server.
 
-`pnpm test:all` runs all three.
+For the live suites, copy `.env.test.example` to `.env.test.local`, fill dedicated
+`TEST_*` credentials for a dedicated hosted Supabase project and R2 bucket, and install
+`tests/setup/test-environment.sql` **on the test project only**. Test credentials
+must never be committed. Missing settings or a missing backend
+marker fail setup before test writes. The suites never load app `.env.local`
+credentials and never reuse an existing server. Configure the test bucket CORS
+for the chosen loopback origin, including GET, HEAD and PUT.
 
-Only the unit suite runs in CI on every push; the other two need credentials and
-are wired to GitHub secrets (they skip themselves when the secrets are absent).
+`pnpm test:all` runs unit, integration and E2E sequentially when the dedicated test
+backend is configured. CI runs unit tests, lint, typecheck, build and a production
+dependency audit. Integration and E2E are optional manual commands with their own
+test credentials.
+See [release notes and migration preflight](docs/FIXES-2026-10-31.md) and
+[test environment settings](.env.test.example).
 
 Two things the suites had to work around, both documented where they live:
 

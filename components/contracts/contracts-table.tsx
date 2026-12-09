@@ -1,18 +1,20 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronsUpDown, FilePlus2, Paperclip, Plus, SearchX } from "lucide-react";
+import { businessDate } from "@/lib/business-date";
+
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarPlus, ChevronsUpDown, FilePlus2, Paperclip, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CompanyBadges } from "@/components/partners/partner-badges";
 import { BulkDeleteContractsButton } from "@/components/contracts/bulk-delete-contracts-button";
 import { DeleteContractButton } from "@/components/contracts/delete-contract-button";
+import { RenewContractDialog } from "@/components/contracts/renew-contract-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import {
   Table,
@@ -65,7 +67,7 @@ export function ContractsTable({
   /** Round 19 — show the delete action (delete-admin emails only). */
   canDelete?: boolean;
   /** Round 19/20 — preserved in the sort links. */
-  scope?: "active" | "expired" | "archived" | "all";
+  scope?: "active" | "expired" | "expiring" | "no-files" | "archived" | "all" | "undated";
 }) {
   const router = useRouter();
   // Round 24 — bulk selection. The page remounts this table with a `key` when
@@ -150,7 +152,7 @@ export function ContractsTable({
         <TableBody>
           {rows.map((row) => {
             const href = `/contracts/${row.id}`;
-            const todayStr = format(new Date(), "yyyy-MM-dd");
+            const todayStr = businessDate();
             const isExpired = Boolean(row.expiry_date && row.expiry_date < todayStr);
             const partnerName = partnerDisplayName(row);
             const initial = partnerName && partnerName !== "—" ? partnerName.trim().charAt(0).toUpperCase() : null;
@@ -202,22 +204,63 @@ export function ContractsTable({
                 </TableCell>
                 <TableCell className="text-muted-foreground">{formatDateOnly(row.signed_date)}</TableCell>
                 <TableCell>
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                      {formatDuration(row.duration_text, row.signed_date, row.expiry_date)}
-                    </span>
-                    {isExpired && (
-                      <Badge
-                        variant="outline"
-                        className="border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 text-[10px] px-1.5 py-0 font-normal leading-normal"
-                      >
-                        Hết hạn
-                      </Badge>
-                    )}
-                  </div>
-                  <div className={cn("text-xs mt-1", isExpired ? "text-red-600/90 dark:text-red-400/90 font-medium" : "text-muted-foreground")}>
-                    {formatDateOnly(row.expiry_date)}
-                  </div>
+                  {(() => {
+                    const isIndefinite =
+                      !row.expiry_date ||
+                      /không xác định|vô thời hạn|không giới hạn/i.test(row.duration_text ?? "");
+                    const formattedDuration = formatDuration(row.duration_text, row.signed_date, row.expiry_date);
+                    const durationDisplay =
+                      (scope === "undated" || isIndefinite) && (!formattedDuration || formattedDuration === "—")
+                        ? "Không xác định thời hạn"
+                        : formattedDuration;
+                    return (
+                      <>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                            {durationDisplay}
+                          </span>
+                          {isExpired && (
+                            <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                              <Badge
+                                variant="outline"
+                                className="border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 text-[10px] px-1.5 py-0 font-normal leading-normal"
+                              >
+                                Hết hạn
+                              </Badge>
+                              <RenewContractDialog
+                                contract={{
+                                  id: row.id,
+                                  contract_number: row.contract_number,
+                                  signed_date: row.signed_date,
+                                  expiry_date: row.expiry_date,
+                                  duration_text: row.duration_text,
+                                }}
+                                trigger={
+                                  <button
+                                    type="button"
+                                    className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 hover:underline font-medium inline-flex items-center gap-0.5"
+                                    title="Gia hạn hợp đồng này"
+                                  >
+                                    <CalendarPlus className="h-3 w-3" />
+                                    Gia hạn
+                                  </button>
+                                }
+                              />
+                            </div>
+                          )}
+                          {isIndefinite && !isExpired && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              Chưa có ngày HH
+                            </span>
+                          )}
+                        </div>
+                        <div className={cn("text-xs mt-1", isExpired ? "text-red-600/90 dark:text-red-400/90 font-medium" : "text-muted-foreground")}>
+                          {formatDateOnly(row.expiry_date)}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </TableCell>
                 <TableCell className="text-center">
                   {row.file_count > 0 ? (
@@ -226,7 +269,10 @@ export function ContractsTable({
                       {row.file_count}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      Chưa có tệp
+                    </span>
                   )}
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">

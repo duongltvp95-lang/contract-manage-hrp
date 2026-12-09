@@ -1,6 +1,6 @@
 /** Formatting helpers shared by server and client code. */
 
-import { differenceInCalendarDays, parseISO } from "date-fns";
+import { BUSINESS_TIME_ZONE, businessDaysUntil } from "@/lib/business-date";
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -26,6 +26,7 @@ export function formatDateOnly(value: string | null | undefined): string {
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
   return new Date(value).toLocaleString("vi-VN", {
+    timeZone: BUSINESS_TIME_ZONE,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -48,9 +49,7 @@ export function daysUntil(
   today: Date = new Date(),
 ): number | null {
   if (!value) return null;
-  const target = parseISO(value);
-  if (Number.isNaN(target.getTime())) return null;
-  return differenceInCalendarDays(target, today);
+  return businessDaysUntil(value, today);
 }
 
 /** Human phrasing for the "Expiring" column on the dashboard. */
@@ -80,7 +79,7 @@ export function formatDuration(
   const expiry = (expiryDate ?? "").trim();
 
   // 1. Không xác định thời hạn
-  if (/không\s*xác\s*định|vô\s*thời\s*hạn|không\s*thời\s*hạn/i.test(raw)) {
+  if (/không\s*xác\s*định|vô\s*thời\s*hạn|không\s*thời\s*hạn|không\s*giới\s*hạn/i.test(raw)) {
     return "Không xác định thời hạn";
   }
 
@@ -150,6 +149,13 @@ export function formatDuration(
   // 5. Nếu chuỗi ban đầu chứa ngày tháng mà không suy ra được năm/tháng, không hiển thị lại chuỗi ngày
   if (dates.length > 0) {
     return "—";
+  }
+
+  // 6. Đối với các hợp đồng không có ngày hết hạn: mặc định "Không xác định thời hạn" khi không có thời hạn cụ thể
+  if (expiryDate === null || (!expiry && Boolean(signed))) {
+    if (!raw || raw === "—") {
+      return "Không xác định thời hạn";
+    }
   }
 
   return raw || "—";
