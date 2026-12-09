@@ -971,9 +971,14 @@ export async function extractContractFromBuffer({
       }
     }
 
-    const friendlyError = lastError.toLowerCase().includes("high demand")
-      ? "Hệ thống Google Gemini hiện đang quá tải truy vấn tạm thời. Bạn vui lòng bấm nút trích xuất lại sau vài giây."
-      : lastError;
+    const normalizedLastError = lastError.toLowerCase();
+    const friendlyError =
+      normalizedLastError.includes("high demand") ||
+      normalizedLastError.includes("overloaded") ||
+      normalizedLastError.includes("unavailable") ||
+      normalizedLastError.includes("try again later")
+        ? "Hệ thống Google Gemini hiện đang quá tải truy vấn tạm thời. Bạn vui lòng bấm nút trích xuất lại sau vài giây."
+        : lastError;
 
     return err("validation", `Trích xuất AI thất bại: ${friendlyError}`);
   } finally {
