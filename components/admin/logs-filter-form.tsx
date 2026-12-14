@@ -149,7 +149,11 @@ export function LogsFilterForm({
         />
       </div>
 
-      <Button type="submit" data-testid="logs-filter-apply">
+      <Button
+        type="submit"
+        data-testid="logs-filter-apply"
+        className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
+      >
         Áp dụng
       </Button>
       <Button
@@ -157,6 +161,7 @@ export function LogsFilterForm({
         variant="outline"
         onClick={onReset}
         data-testid="logs-filter-reset"
+        className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
       >
         Đặt lại
       </Button>

@@ -150,7 +150,7 @@ export function ProfileForm({
             type="submit"
             disabled={pending}
             data-testid="profile-submit"
-            className="h-10 px-5 font-medium"
+            className="h-9 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
           >
             {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Lưu thay đổi

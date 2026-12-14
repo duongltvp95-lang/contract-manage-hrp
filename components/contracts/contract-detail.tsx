@@ -99,16 +99,16 @@ export function ContractDetail({
   }
 
   return (
-    <div className="flex min-h-[calc(100svh-4rem)] flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-        <Button variant="ghost" size="sm" asChild>
+    <div className="flex min-h-[calc(100svh-4rem)] flex-col gap-4 p-4 sm:p-6">
+      <header className="flex flex-wrap items-center gap-2 rounded-[18px] border border-border bg-card px-4 py-3 shadow-hrp-card">
+        <Button variant="ghost" size="sm" asChild className="rounded-full">
           <Link href="/contracts">
             <ArrowLeft className="mr-1 h-4 w-4" />
             Hợp đồng
           </Link>
         </Button>
 
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">
+        <h1 className="min-w-0 flex-1 truncate text-lg font-bold tracking-[-0.01em] text-[var(--hrp-navy)]">
           {contract.contract_number ?? "Hợp đồng"}
         </h1>
 
@@ -141,7 +141,8 @@ export function ContractDetail({
                   variant={isExpired ? "default" : "outline"}
                   size="sm"
                   className={cn(
-                    isExpired && "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm",
+                    "rounded-full",
+                    isExpired && "bg-primary hover:bg-[var(--hrp-primary-hover)] text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))]",
                   )}
                   data-testid="contract-renew-button"
                 >
@@ -168,9 +169,9 @@ export function ContractDetail({
       </header>
 
       {!archived && isExpired && (
-        <div className="border-b px-4 py-3 bg-red-500/[0.04] border-red-500/20">
+        <div className="rounded-[16px] border border-rose-500/30 bg-rose-500/[0.06] px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm text-red-600 dark:text-red-400">
+            <div className="flex items-center gap-2.5 text-sm text-rose-700 dark:text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>
                 Hợp đồng này <strong>đã hết hạn</strong> từ ngày {formatDateOnly(contract.expiry_date)} ({formatExpiryHint(contract.expiry_date)}).
@@ -181,7 +182,7 @@ export function ContractDetail({
               trigger={
                 <Button
                   size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm transition-all hover:shadow"
+                  className="rounded-full bg-primary hover:bg-[var(--hrp-primary-hover)] text-primary-foreground font-semibold shadow-[0_6px_16px_-6px_hsl(var(--primary))] transition-all"
                 >
                   <CalendarPlus className="mr-1.5 h-4 w-4" />
                   Gia hạn ngay
@@ -193,8 +194,8 @@ export function ContractDetail({
       )}
 
       {archived && (
-        <div className="border-b px-4 py-3">
-          <Alert data-testid="contract-archived-notice">
+        <div>
+          <Alert data-testid="contract-archived-notice" className="rounded-[16px] border-border bg-card shadow-hrp-card">
             <AlertTitle>Hợp đồng đã được lưu trữ</AlertTitle>
             <AlertDescription>
               Hợp đồng này đã bị ẩn khỏi danh sách và trang tổng quan. Dữ liệu và
@@ -204,9 +205,9 @@ export function ContractDetail({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
         {/* 65% — document viewer (plan section 54) */}
-        <section aria-label="Tài liệu" className="min-h-[28rem] min-w-0 space-y-3">
+        <section aria-label="Tài liệu" className="min-h-[28rem] min-w-0 space-y-3 rounded-[18px] border border-border bg-card p-3 shadow-hrp-card">
           {filesError && (
             <Alert variant="destructive">
               <AlertTitle>Không đọc được danh sách tài liệu</AlertTitle>
@@ -224,8 +225,8 @@ export function ContractDetail({
         </section>
 
         {/* 35% — metadata (plan section 54) */}
-        <aside aria-label="Thông tin hợp đồng" className="min-w-0 space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <aside aria-label="Thông tin hợp đồng" className="min-w-0 h-fit space-y-3 rounded-[18px] border border-border bg-card p-5 shadow-hrp-card">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--hrp-navy)]">
             Thông tin hợp đồng
           </h2>
 

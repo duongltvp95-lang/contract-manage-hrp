@@ -228,7 +228,10 @@ export function RenewContractDialog({
           <Button
             variant={isExpired ? "default" : "outline"}
             size="sm"
-            className={cn(isExpired && "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm")}
+            className={cn(
+              "rounded-full",
+              isExpired && "bg-primary hover:bg-[var(--hrp-primary-hover)] text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))]",
+            )}
           >
             <CalendarPlus className="mr-1.5 h-4 w-4" />
             Gia hạn
@@ -239,7 +242,7 @@ export function RenewContractDialog({
       <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/20">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-[var(--hrp-primary-soft)] text-primary border border-[var(--hrp-primary-soft-border)]">
               <CalendarPlus className="h-5 w-5" />
             </div>
             <div>
@@ -362,9 +365,9 @@ export function RenewContractDialog({
             </Label>
 
             {selectedFile ? (
-              <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+              <div className="flex items-center justify-between rounded-xl border border-[var(--hrp-primary-soft-border)] bg-[var(--hrp-primary-soft)] p-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary border border-[var(--hrp-primary-soft-border)]">
                     <FileText className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
@@ -450,7 +453,7 @@ export function RenewContractDialog({
             <Button
               type="submit"
               disabled={isSubmitting || !newExpiryDate}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="rounded-full bg-primary hover:bg-[var(--hrp-primary-hover)] text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))]"
             >
               {isSubmitting ? (
                 <>

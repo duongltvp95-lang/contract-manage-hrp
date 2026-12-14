@@ -52,9 +52,9 @@ export function ContractsToolbar({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="rounded-[18px] border border-border bg-card p-4 shadow-hrp-card space-y-4">
       <form
-        className="flex flex-wrap gap-2"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           const value = new FormData(event.currentTarget).get("q");
@@ -66,16 +66,24 @@ export function ContractsToolbar({
           defaultValue={query.q}
           placeholder="Tìm theo số hợp đồng hoặc đối tác..."
           aria-label="Tìm hợp đồng"
-          className="max-w-sm"
+          className="h-10 max-w-sm rounded-lg border-border bg-card"
         />
-        <Button type="submit">
-          <Search className="mr-2 h-4 w-4" />
+        <Button
+          type="submit"
+          className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
+        >
+          <Search className="mr-1.5 h-3.5 w-3.5" />
           Tìm
         </Button>
         {hasActiveFilters(query) && (
-          <Button type="button" variant="ghost" asChild>
+          <Button
+            type="button"
+            variant="outline"
+            asChild
+            className="h-9 rounded-full border-border bg-card px-3.5 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+          >
             <Link href={scope !== "active" ? `/contracts?scope=${scope}` : "/contracts"}>
-              <X className="mr-2 h-4 w-4" />
+              <X className="mr-1.5 h-3.5 w-3.5" />
               Xoá bộ lọc
             </Link>
           </Button>

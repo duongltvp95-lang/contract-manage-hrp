@@ -1,12 +1,11 @@
 import { Suspense } from "react";
 
-import { AppSidebar, type SidebarAccountInfo } from "@/components/app-sidebar";
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { AppTopNav, type TopNavAccountInfo } from "@/components/app-topnav";
 import { getCurrentUser } from "@/lib/auth";
 
-async function AppSidebarServer() {
+async function AppTopNavServer() {
   const user = await getCurrentUser();
-  const initialAccount: SidebarAccountInfo | null = user
+  const initialAccount: TopNavAccountInfo | null = user
     ? {
         accountLabel: user.fullName?.trim() || user.email || null,
         isAdmin: user.role === "admin",
@@ -16,16 +15,15 @@ async function AppSidebarServer() {
       }
     : null;
 
-  return <AppSidebar initialAccount={initialAccount} />;
+  return <AppTopNav initialAccount={initialAccount} />;
 }
 
 /**
  * Application shell for every authenticated route
- * (/dashboard, /contracts, /settings).
+ * (/dashboard, /contracts, /partners, /admin/logs, /settings).
  *
- * Reused from the base repository's dashboard layout: sidebar framework,
- * provider and trigger are unchanged. Access control lives in the individual
- * pages (see lib/auth.ts) so this layout stays a pure shell.
+ * Uses the HRPartner top-navigation layout (`bi.hrpartner.vn` style) scoped under
+ * `data-ui-surface="hrp-internal"` so `/login` stays visually untouched.
  */
 export default function AppLayout({
   children,
@@ -33,28 +31,18 @@ export default function AppLayout({
   children: React.ReactNode;
 }) {
   return (
-    <SidebarProvider>
-      <Suspense fallback={<AppSidebar initialAccount={null} />}>
-        <AppSidebarServer />
+    <div
+      data-ui-surface="hrp-internal"
+      data-bi-layout="topnav"
+      className="flex min-h-svh flex-1 flex-col bg-background text-foreground"
+    >
+      <Suspense fallback={<AppTopNav initialAccount={null} />}>
+        <AppTopNavServer />
       </Suspense>
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Thanh điều hướng cố định trên thiết bị di động */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/95 px-4 backdrop-blur md:hidden">
-          <div className="flex items-center gap-2.5">
-            <SidebarTrigger className="h-9 w-9" />
-            <span className="text-sm font-semibold text-foreground">Quản lý hợp đồng</span>
-          </div>
-        </header>
 
-        {/* Nút bật/tắt sidebar trên desktop */}
-        <div className="hidden md:flex items-center px-4 py-2">
-          <SidebarTrigger />
-        </div>
-
-        <main className="flex-1 bg-background min-w-0">
-          {children}
-        </main>
-      </div>
-    </SidebarProvider>
+      <main className="mx-auto w-full max-w-[1440px] flex-1 min-w-0">
+        {children}
+      </main>
+    </div>
   );
 }

@@ -38,7 +38,7 @@ export function UsersTable({
   }
 
   return (
-    <div className="rounded-xl shadow-sm">
+    <div className="rounded-[14px] border border-border/80 bg-card overflow-hidden">
       <Table>
         <TableHeader>
           <TableRow>
@@ -99,7 +99,7 @@ export function UsersTable({
           })}
         </TableBody>
       </Table>
-      <p className="border-t px-3 py-2 text-xs text-muted-foreground">
+      <p className="border-t border-border/70 bg-[var(--hrp-surface-muted)] px-4 py-2.5 text-xs text-muted-foreground">
         {rows.length} người dùng
       </p>
     </div>

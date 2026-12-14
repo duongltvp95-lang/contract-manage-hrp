@@ -162,7 +162,7 @@ function FileGroup({
                     onDownloadFile(file);
                   }}
                   className={cn(
-                    "absolute top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground opacity-0 transition-opacity hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400 group-hover:opacity-100 focus:opacity-100",
+                    "absolute top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground opacity-0 transition-opacity hover:bg-[var(--hrp-primary-soft)] hover:text-primary group-hover:opacity-100 focus:opacity-100",
                     onDeleteFile ? "right-8" : "right-1",
                   )}
                 >

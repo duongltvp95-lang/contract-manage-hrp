@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Palette } from "lucide-react";
+import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -133,17 +133,21 @@ export function ThemePalettePopover({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          size="sm"
+          size="icon"
           aria-label="Đổi màu giao diện"
           data-testid="theme-palette-button"
+          className="h-9 w-9 rounded-full border border-border/80 bg-card shadow-2xs transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)]"
         >
-          <Palette size={16} />
+          <span
+            aria-hidden="true"
+            className="h-4 w-4 rounded-full bg-primary ring-2 ring-primary/20 shadow-xs"
+          />
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        side="top"
-        align="start"
-        className="w-80"
+        side="bottom"
+        align="end"
+        className="w-80 rounded-[18px] border border-border/80 bg-card p-4 shadow-hrp-card-hover"
         data-testid="theme-palette-popover"
       >
         <div className="space-y-4">

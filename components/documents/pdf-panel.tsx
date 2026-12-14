@@ -281,7 +281,7 @@ export function PdfPanel({
               type="button"
               variant="outline"
               size="sm"
-              className="ml-auto gap-1.5 h-8 text-xs font-medium border-emerald-600/30 bg-emerald-50/50 hover:bg-emerald-100/70 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/50 dark:text-emerald-400 shadow-2xs"
+              className="ml-auto gap-1.5 h-8 rounded-full text-xs font-medium border-[var(--hrp-primary-soft-border)] bg-[var(--hrp-primary-soft)] hover:bg-primary/15 text-primary shadow-2xs"
               data-testid="pdf-download"
               onClick={handleDownload}
               disabled={downloading}

@@ -176,7 +176,7 @@ export function PartnersTable({
     <div className="space-y-3">
       {showServerSearch && (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-wrap items-center gap-2 rounded-[18px] border border-border bg-card p-3.5 shadow-hrp-card"
           data-testid="partners-server-search-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -189,7 +189,7 @@ export function PartnersTable({
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
               placeholder="Tìm toàn danh bạ (tên, MST, viết tắt, khu vực)..."
-              className="pl-9 pr-8"
+              className="h-10 rounded-lg border-border bg-card pl-9 pr-8"
               data-testid="partners-server-search"
             />
             {searchInput && (
@@ -207,7 +207,10 @@ export function PartnersTable({
               </button>
             )}
           </div>
-          <Button type="submit" variant="outline" size="sm">
+          <Button
+            type="submit"
+            className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
+          >
             Tìm kiếm
           </Button>
         </form>
@@ -226,9 +229,9 @@ export function PartnersTable({
           onClearAll={handleClearAll}
         />
       )}
-      <div className="rounded-2xl border border-border/80 shadow-sm bg-card overflow-hidden">
+      <div className="rounded-[18px] border border-border bg-card shadow-hrp-card overflow-hidden">
         <Table>
-          <TableHeader className="bg-muted/30">
+          <TableHeader className="bg-[var(--hrp-surface-muted)]">
             <TableRow className="hover:bg-transparent">
               {canDelete && (
                 <TableHead className="w-10">
@@ -408,7 +411,7 @@ export function PartnersTable({
                 return (
                   <TableRow
                     key={row.id}
-                    className="cursor-pointer hover:bg-emerald-500/[0.02] transition-colors"
+                    className="cursor-pointer hover:bg-[var(--hrp-selected-bg)] transition-colors"
                     onClick={() => router.push(href)}
                     data-testid="partner-row"
                     data-partner-name={row.name}
@@ -426,7 +429,7 @@ export function PartnersTable({
                     )}
                     <TableCell className="font-medium" data-testid={`partner-name-cell-${row.id}`}>
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-xs font-semibold text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/20">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--hrp-primary-soft)] text-xs font-semibold text-primary ring-1 ring-[var(--hrp-primary-soft-border)]">
                           {row.name ? row.name.trim().charAt(0).toUpperCase() : "—"}
                         </div>
                         <Link
@@ -484,7 +487,7 @@ export function PartnersTable({
             )}
           </TableBody>
         </Table>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-xs text-muted-foreground bg-muted/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2.5 text-xs text-muted-foreground bg-[var(--hrp-surface-muted)]">
           <p>
             {hasFilters
               ? `${filteredRows.length} / ${rows.length} đối tác${
@@ -500,7 +503,7 @@ export function PartnersTable({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-7 px-2.5 text-xs"
+                className="h-7 rounded-full border-border bg-card px-3 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
                 disabled={page <= 1}
                 data-testid="partners-page-prev"
                 onClick={() => router.push(buildPartnersHref(pagination, { page: page - 1 }))}
@@ -515,7 +518,7 @@ export function PartnersTable({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-7 px-2.5 text-xs"
+                className="h-7 rounded-full border-border bg-card px-3 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
                 disabled={page >= pageCount}
                 data-testid="partners-page-next"
                 onClick={() => router.push(buildPartnersHref(pagination, { page: page + 1 }))}

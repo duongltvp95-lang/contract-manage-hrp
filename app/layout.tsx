@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist } from "next/font/google";
+import { Be_Vietnam_Pro, Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
 import { getCurrentUser } from "@/lib/auth";
@@ -29,6 +29,19 @@ const geistSans = Geist({
   subsets: ["latin"],
 });
 
+const beVietnamPro = Be_Vietnam_Pro({
+  variable: "--font-be-vietnam-pro",
+  display: "swap",
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+});
+
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  display: "swap",
+  subsets: ["latin"],
+});
+
 // The root layout reads the session (for the server-driven accent), so it must
 // be allowed to block — `instant = false` is the documented way (see
 // docs/milestones/M4, deviation 11).
@@ -52,6 +65,7 @@ export default async function RootLayout({
     <html
       lang="vi"
       suppressHydrationWarning
+      className={`${beVietnamPro.variable} ${geistMono.variable}`}
       data-accent={accent ?? undefined}
       data-background={background ?? undefined}
       data-sidebar={sidebar ?? undefined}

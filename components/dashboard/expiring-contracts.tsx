@@ -36,15 +36,15 @@ export function ExpiringContracts({ contracts }: { contracts: DashboardContractR
   }
 
   return (
-    <div className="rounded-xl border border-border/60 overflow-hidden shadow-xs bg-card">
+    <div className="rounded-[14px] border border-border/80 overflow-hidden bg-card">
       <Table data-testid="expiring-contracts-table">
-        <TableHeader className="bg-muted/30">
+        <TableHeader className="bg-[var(--hrp-surface-muted)]">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="font-semibold text-xs">Số hợp đồng</TableHead>
-            <TableHead className="font-semibold text-xs">Đối tác</TableHead>
-            <TableHead className="font-semibold text-xs">Công ty</TableHead>
-            <TableHead className="font-semibold text-xs">Ngày hết hạn</TableHead>
-            <TableHead className="font-semibold text-xs">Còn lại</TableHead>
+            <TableHead className="font-bold text-xs">Số hợp đồng</TableHead>
+            <TableHead className="font-bold text-xs">Đối tác</TableHead>
+            <TableHead className="font-bold text-xs">Công ty</TableHead>
+            <TableHead className="font-bold text-xs">Ngày hết hạn</TableHead>
+            <TableHead className="font-bold text-xs">Còn lại</TableHead>
           </TableRow>
         </TableHeader>
 
@@ -54,11 +54,11 @@ export function ExpiringContracts({ contracts }: { contracts: DashboardContractR
             const urgent = days !== null && days <= 30;
 
             return (
-              <TableRow key={contract.id} className="hover:bg-emerald-500/[0.02] transition-colors">
+              <TableRow key={contract.id} className="hover:bg-[var(--hrp-selected-bg)] transition-colors">
                 <TableCell className="font-medium">
                   <Link
                     href={`/contracts/${contract.id}`}
-                    className="font-mono text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    className="font-mono text-sm font-semibold text-primary hover:underline"
                   >
                     {contract.contract_number ?? "Chưa đặt số"}
                   </Link>

@@ -505,8 +505,11 @@ export function AddPartnerButton() {
     <PartnerNameSheet
       mode="create"
       trigger={
-        <Button data-testid="partner-add-button">
-          <Plus className="mr-2 h-4 w-4" />
+        <Button
+          data-testid="partner-add-button"
+          className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
+        >
+          <Plus className="mr-1.5 h-4 w-4" />
           Thêm đối tác
         </Button>
       }
@@ -530,8 +533,13 @@ export function RenamePartnerButton({
       mode="edit"
       partner={partner}
       trigger={
-        <Button variant="outline" size="sm" data-testid="partner-rename-button">
-          <Pencil className="mr-1 h-4 w-4" />
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="partner-rename-button"
+          className="h-8 rounded-full border-border bg-card px-3 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+        >
+          <Pencil className="mr-1 h-3.5 w-3.5" />
           Sửa
         </Button>
       }

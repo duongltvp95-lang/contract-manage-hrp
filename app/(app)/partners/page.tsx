@@ -72,7 +72,7 @@ async function PartnersContent({
   });
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="space-y-5 p-4 sm:p-6">
       <PageHeader />
 
       {result.ok ? (
@@ -113,8 +113,8 @@ function PageHeader() {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-bold">Đối tác</h1>
-        <p className="text-muted-foreground">
+        <h1 className="text-2xl font-bold tracking-[-0.02em] text-[var(--hrp-navy)]">Đối tác</h1>
+        <p className="text-sm text-muted-foreground">
           Danh bạ đối tác của tổ chức, dùng để gắn vào hợp đồng.
         </p>
       </div>
@@ -130,7 +130,7 @@ function PageHeader() {
 /** Doubles as the Suspense fallback, so the page never jumps (plan section 81). */
 function PartnersFallback() {
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="space-y-5 p-4 sm:p-6">
       <PageHeader />
       <PartnersTableSkeleton />
     </div>

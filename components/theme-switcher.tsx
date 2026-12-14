@@ -30,29 +30,34 @@ const ThemeSwitcher = () => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size={"sm"}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Chuyển chế độ sáng tối"
+          className="h-9 w-9 rounded-full border border-border/80 bg-card text-muted-foreground shadow-2xs transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)] hover:text-foreground"
+        >
           {theme === "light" ? (
             <Sun
               key="light"
               size={ICON_SIZE}
-              className={"text-muted-foreground"}
             />
           ) : theme === "dark" ? (
             <Moon
               key="dark"
               size={ICON_SIZE}
-              className={"text-muted-foreground"}
             />
           ) : (
             <Laptop
               key="system"
               size={ICON_SIZE}
-              className={"text-muted-foreground"}
             />
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-content" align="start">
+      <DropdownMenuContent
+        className="w-40 rounded-[18px] border border-border/80 bg-card p-1.5 shadow-hrp-card-hover"
+        align="end"
+      >
         <DropdownMenuRadioGroup
           value={theme}
           onValueChange={(e) => setTheme(e)}

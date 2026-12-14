@@ -119,7 +119,7 @@ async function ContractsContent({
   const scope: ContractScope = requestedScope === "archived" && !canDelete ? "active" : requestedScope;
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="space-y-5 p-4 sm:p-6">
       <PageHeader />
 
       <ContractsTabs
@@ -160,10 +160,10 @@ async function ContractsContent({
 
 function badgeCls(active: boolean) {
   return cn(
-    "rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums leading-none",
+    "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums leading-none",
     active
       ? "bg-white/20 text-white"
-      : "bg-muted text-muted-foreground",
+      : "border border-border/70 bg-[var(--hrp-surface-muted)] text-muted-foreground",
   );
 }
 
@@ -234,15 +234,15 @@ function ContractsTabs({
 
   const tabCls = (active: boolean) =>
     cn(
-      "inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-150",
+      "inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] transition-all duration-150",
       active
-        ? "bg-emerald-600 text-white shadow-sm font-semibold"
-        : "text-muted-foreground hover:bg-background/80 hover:text-foreground",
+        ? "bg-primary text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))] font-semibold"
+        : "font-medium text-muted-foreground hover:bg-[var(--hrp-surface-muted)] hover:text-[var(--hrp-navy)]",
     );
 
   return (
     <div
-      className="inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-muted/40 p-1 shadow-xs backdrop-blur flex-wrap"
+      className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-hrp-card flex-wrap"
       data-testid="contracts-tabs"
     >
       <Link
@@ -327,14 +327,17 @@ function PageHeader() {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Hợp đồng</h1>
-        <p className="text-muted-foreground">
+        <h1 className="text-2xl font-bold tracking-[-0.02em] text-[var(--hrp-navy)]">Hợp đồng</h1>
+        <p className="text-sm text-muted-foreground">
           Tìm kiếm, lọc và quản lý hợp đồng của tổ chức.
         </p>
       </div>
-      <Button asChild className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm hover:shadow-md transition-all duration-200">
+      <Button
+        asChild
+        className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)] transition-all duration-150"
+      >
         <Link href="/contracts/new">
-          <Plus className="mr-2 h-4 w-4" />
+          <Plus className="mr-1.5 h-4 w-4" />
           Thêm hợp đồng
         </Link>
       </Button>
@@ -345,9 +348,9 @@ function PageHeader() {
 /** Doubles as the Suspense fallback, so the page never jumps (plan section 81). */
 function ContractsFallback() {
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="space-y-5 p-4 sm:p-6">
       <PageHeader />
-      <div className="h-9 w-full max-w-sm rounded-md bg-muted" />
+      <div className="h-10 w-full max-w-2xl rounded-full bg-muted" />
       <ContractsTableSkeleton />
     </div>
   );

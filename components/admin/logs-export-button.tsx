@@ -35,23 +35,33 @@ export function LogsExportButton({
   return (
     <div className="flex flex-col items-end gap-1" data-testid="logs-export">
       <div className="flex items-center gap-2">
-        <Button asChild variant="outline" data-testid="logs-export-txt">
+        <Button
+          asChild
+          variant="outline"
+          data-testid="logs-export-txt"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+        >
           <a
             href={`/api/admin/logs/export?${queryPrefix}format=txt`}
             download
             aria-label="Xuất nhật ký dạng văn bản"
           >
-            <FileText className="mr-2 h-4 w-4" />
+            <FileText className="mr-1.5 h-4 w-4" />
             Xuất .txt
           </a>
         </Button>
-        <Button asChild variant="outline" data-testid="logs-export-xlsx">
+        <Button
+          asChild
+          variant="outline"
+          data-testid="logs-export-xlsx"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+        >
           <a
             href={`/api/admin/logs/export?${queryPrefix}format=xlsx`}
             download
             aria-label="Xuất nhật ký dạng Excel"
           >
-            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            <FileSpreadsheet className="mr-1.5 h-4 w-4" />
             Xuất .xlsx
           </a>
         </Button>
