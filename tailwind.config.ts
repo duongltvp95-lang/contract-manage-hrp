@@ -76,6 +76,14 @@ export default {
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
+  		},
+  		fontFamily: {
+  			mono: ['var(--font-geist-mono)', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+  		},
+  		boxShadow: {
+  			'hrp-header': 'var(--hrp-shadow-header)',
+  			'hrp-card': 'var(--hrp-shadow-card)',
+  			'hrp-card-hover': 'var(--hrp-shadow-card-hover)'
   		}
   	}
   },

@@ -21,12 +21,19 @@ export function PartnersExportMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" data-testid="partners-export-button">
-          <FileSpreadsheet className="mr-2 h-4 w-4" />
+        <Button
+          variant="outline"
+          data-testid="partners-export-button"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+        >
+          <FileSpreadsheet className="mr-1.5 h-4 w-4" />
           Xuất Excel
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        className="rounded-[18px] border border-border/80 bg-card p-1.5 shadow-hrp-card-hover"
+      >
         <DropdownMenuItem asChild data-testid="partners-export-item-all">
           <a href="/api/partners/export" title="Xuất toàn bộ danh bạ đối tác ra file Excel">
             Xuất tất cả

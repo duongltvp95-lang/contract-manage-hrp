@@ -84,15 +84,15 @@ function PartnerContractsTabs({
 
   const tabCls = (active: boolean) =>
     cn(
-      "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+      "rounded-full px-3.5 py-1.5 text-[13px] transition-all duration-150",
       active
-        ? "bg-primary text-primary-foreground shadow-sm"
-        : "text-muted-foreground hover:text-foreground",
+        ? "bg-primary text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))] font-semibold"
+        : "font-medium text-muted-foreground hover:bg-[var(--hrp-surface-muted)] hover:text-[var(--hrp-navy)]",
     );
 
   return (
     <div
-      className="inline-flex items-center gap-1 rounded-lg border p-1"
+      className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-hrp-card"
       data-testid="partner-contracts-tabs"
     >
       <Link
@@ -185,9 +185,9 @@ export default async function PartnerDetailPage({
   const [loaded, rawSearchParams] = await Promise.all([loadPartner(params), searchParams]);
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
-      <header className="flex flex-wrap items-start gap-3">
-        <Button variant="ghost" size="sm" asChild>
+    <div className="space-y-5 p-4 sm:p-6">
+      <header className="flex flex-wrap items-start gap-3 rounded-[18px] border border-border bg-card p-5 shadow-hrp-card">
+        <Button variant="ghost" size="sm" asChild className="rounded-full">
           <Link href="/partners">
             <ArrowLeft className="mr-1 h-4 w-4" />
             Đối tác
@@ -197,7 +197,7 @@ export default async function PartnerDetailPage({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1
-              className="truncate text-2xl font-bold"
+              className="truncate text-2xl font-bold tracking-[-0.02em] text-[var(--hrp-navy)]"
               data-testid="partner-detail-name"
             >
               {loaded.partner.name}

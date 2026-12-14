@@ -24,10 +24,10 @@ async function NewContractContent() {
   const partners = await searchPartners("");
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
       <div>
-        <h1 className="text-2xl font-bold">Thêm hợp đồng</h1>
-        <p className="text-muted-foreground">
+        <h1 className="text-2xl font-bold tracking-[-0.02em] text-[var(--hrp-navy)]">Thêm hợp đồng</h1>
+        <p className="text-sm text-muted-foreground">
           Nhập thông tin hợp đồng và tải tài liệu lên.
         </p>
       </div>

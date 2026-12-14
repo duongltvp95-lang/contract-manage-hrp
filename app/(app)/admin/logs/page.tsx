@@ -82,10 +82,10 @@ async function AdminLogsContent({
   const totalPages = Math.max(1, Math.ceil(total / filter.pageSize));
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold">Nhật ký quản trị</h1>
+          <h1 className="text-2xl font-bold tracking-[-0.02em] text-[var(--hrp-navy)]">Nhật ký quản trị</h1>
           <p className="text-sm text-muted-foreground">
             Tổng cộng {total} dòng. Mỗi dòng ghi lại một thao tác của người dùng
             trong tổ chức của bạn.
@@ -94,20 +94,20 @@ async function AdminLogsContent({
         <LogsExportButton filter={filter} total={total} />
       </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Bộ lọc</CardTitle>
+      <Card className="rounded-[18px] border border-border bg-card shadow-hrp-card">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-[15px] font-semibold text-[var(--hrp-navy)]">Bộ lọc</CardTitle>
         </CardHeader>
         <CardContent>
           <LogsFilterForm initial={filter} users={users} />
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Danh sách</CardTitle>
+      <Card className="rounded-[18px] border border-border bg-card shadow-hrp-card overflow-hidden">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-[15px] font-semibold text-[var(--hrp-navy)]">Danh sách</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0">
           <LogsTable rows={list.data.rows} />
         </CardContent>
       </Card>
@@ -135,10 +135,10 @@ export default function AdminLogsPage({
 
 function AdminLogsSkeleton() {
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-5 p-4 sm:p-6">
       <Skeleton className="h-8 w-48" />
-      <Skeleton className="h-32" />
-      <Skeleton className="h-64" />
+      <Skeleton className="h-32 rounded-[18px]" />
+      <Skeleton className="h-64 rounded-[18px]" />
     </div>
   );
 }

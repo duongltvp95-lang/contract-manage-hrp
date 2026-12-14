@@ -42,17 +42,17 @@ export function UndatedContracts({ contracts }: { contracts: DashboardContractRo
   }
 
   return (
-    <div className="rounded-xl border border-border/60 overflow-hidden shadow-xs bg-card">
+    <div className="rounded-[14px] border border-border/80 overflow-hidden bg-card">
       <Table data-testid="undated-contracts-table">
-        <TableHeader className="bg-muted/30">
+        <TableHeader className="bg-[var(--hrp-surface-muted)]">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="font-semibold text-xs">Số hợp đồng</TableHead>
-            <TableHead className="font-semibold text-xs">Đối tác</TableHead>
-            <TableHead className="font-semibold text-xs">Công ty</TableHead>
-            <TableHead className="font-semibold text-xs">Ngày ký</TableHead>
-            <TableHead className="font-semibold text-xs">Ngày hết hạn / Thời hạn</TableHead>
-            <TableHead className="font-semibold text-xs min-w-[220px]">Ghi chú & Cảnh báo</TableHead>
-            <TableHead className="font-semibold text-xs text-right">Thao tác</TableHead>
+            <TableHead className="font-bold text-xs">Số hợp đồng</TableHead>
+            <TableHead className="font-bold text-xs">Đối tác</TableHead>
+            <TableHead className="font-bold text-xs">Công ty</TableHead>
+            <TableHead className="font-bold text-xs">Ngày ký</TableHead>
+            <TableHead className="font-bold text-xs">Ngày hết hạn / Thời hạn</TableHead>
+            <TableHead className="font-bold text-xs min-w-[220px]">Ghi chú & Cảnh báo</TableHead>
+            <TableHead className="font-bold text-xs text-right">Thao tác</TableHead>
           </TableRow>
         </TableHeader>
 
@@ -63,11 +63,11 @@ export function UndatedContracts({ contracts }: { contracts: DashboardContractRo
             const hasNotes = Boolean(contract.notes && contract.notes.trim().length > 0);
 
             return (
-              <TableRow key={contract.id} className="hover:bg-amber-500/[0.03] transition-colors">
+              <TableRow key={contract.id} className="hover:bg-amber-500/[0.04] transition-colors">
                 <TableCell className="font-medium whitespace-nowrap">
                   <Link
                     href={`/contracts/${contract.id}`}
-                    className="font-mono text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    className="font-mono text-sm font-semibold text-primary hover:underline"
                   >
                     {contract.contract_number ?? "Chưa đặt số"}
                   </Link>
@@ -128,10 +128,10 @@ export function UndatedContracts({ contracts }: { contracts: DashboardContractRo
                 </TableCell>
                 <TableCell className="text-right whitespace-nowrap">
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     asChild
-                    className="h-7 text-xs text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 hover:bg-emerald-500/10"
+                    className="h-7 rounded-full border-border bg-card px-3 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
                   >
                     <Link href={`/contracts/${contract.id}`}>Chi tiết</Link>
                   </Button>

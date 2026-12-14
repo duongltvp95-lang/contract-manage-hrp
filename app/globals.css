@@ -181,6 +181,171 @@
     --sidebar-accent-foreground: var(--sidebar-foreground);
     --sidebar-border: color-mix(in oklab, hsl(var(--sidebar-background)) 82%, hsl(var(--sidebar-foreground)) 18%);
   }
+
+  /* ---------------------------------------------------------------------------
+     HR Partner Internal Surface (bi.hrpartner.vn theme)
+     Scoped to authenticated app routes via [data-ui-surface="hrp-internal"]
+     so /login and /auth/* remain completely unchanged.
+     --------------------------------------------------------------------------- */
+  html:has([data-ui-surface="hrp-internal"]) {
+    background-color: #fff5ec;
+  }
+
+  html.dark:has([data-ui-surface="hrp-internal"]) {
+    background-color: hsl(20 14% 9%);
+  }
+
+  body:has([data-ui-surface="hrp-internal"]) {
+    font-family: var(--font-be-vietnam-pro), var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --background: 28 100% 96%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    /* Primary burnt orange (#C2410C) matching bi.hrpartner.vn */
+    --primary: 17 88% 40%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Soft warm secondary/muted surfaces */
+    --secondary: 28 55% 96%;
+    --secondary-foreground: 18 45% 22%;
+    --muted: 28 45% 95%;
+    --muted-foreground: 215 19% 35%;
+    --accent: 24 85% 95%;
+    --accent-foreground: 18 45% 22%;
+
+    --destructive: 347 77% 41%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 17 88% 40%;
+    --radius: 1rem;
+
+    --chart-1: 17 88% 40%;
+    --chart-2: 21 90% 48%;
+    --chart-3: 32 95% 44%;
+    --chart-4: 161 94% 30%;
+    --chart-5: 201 96% 32%;
+
+    --sidebar-background: 28 100% 96%;
+    --sidebar-foreground: 222 47% 11%;
+    --sidebar-primary: 17 88% 40%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 28 55% 93%;
+    --sidebar-accent-foreground: 18 45% 22%;
+    --sidebar-border: 214 32% 91%;
+    --sidebar-ring: 17 88% 40%;
+
+    --hrp-secondary: #7c2d12;
+    --hrp-accent: #ea580c;
+    --hrp-navy: color-mix(in srgb, #7c2d12 55%, hsl(var(--foreground)) 45%);
+    --hrp-nav-ink: var(--hrp-navy);
+    --hrp-surface-muted: color-mix(in srgb, hsl(var(--card)) 52%, hsl(var(--background)) 48%);
+    --hrp-surface-hover: color-mix(in srgb, hsl(var(--primary)) 7%, hsl(var(--card)) 93%);
+    --hrp-primary-soft: color-mix(in srgb, hsl(var(--primary)) 11%, transparent);
+    --hrp-primary-soft-border: color-mix(in srgb, hsl(var(--primary)) 26%, transparent);
+    --hrp-primary-hover: color-mix(in srgb, hsl(var(--primary)) 72%, #020617 28%);
+    --hrp-selected-bg: color-mix(in srgb, hsl(var(--primary)) 9%, hsl(var(--card)) 91%);
+    --hrp-shadow-header: 0 1px 2px rgba(20, 20, 24, 0.03), 0 10px 24px -16px color-mix(in srgb, hsl(var(--primary)) 16%, rgba(15, 23, 42, 0.14));
+    --hrp-shadow-card: 0 1px 2px rgba(20, 20, 24, 0.04), 0 16px 32px -24px color-mix(in srgb, hsl(var(--primary)) 18%, rgba(20, 20, 24, 0.28));
+    --hrp-shadow-card-hover: 0 2px 6px rgba(20, 20, 24, 0.07), 0 24px 48px -22px color-mix(in srgb, hsl(var(--primary)) 24%, rgba(20, 20, 24, 0.34));
+  }
+
+  .dark body:has([data-ui-surface="hrp-internal"]) {
+    --background: 20 14% 9%;
+    --foreground: 30 30% 96%;
+    --card: 20 14% 12%;
+    --card-foreground: 30 30% 96%;
+    --popover: 20 14% 12%;
+    --popover-foreground: 30 30% 96%;
+
+    --primary: 21 90% 52%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 20 14% 16%;
+    --secondary-foreground: 30 30% 94%;
+    --muted: 20 14% 16%;
+    --muted-foreground: 24 14% 66%;
+    --accent: 20 18% 18%;
+    --accent-foreground: 30 30% 96%;
+    --destructive: 347 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 20 14% 20%;
+    --input: 20 14% 20%;
+    --ring: 21 90% 52%;
+
+    --sidebar-background: 20 14% 10%;
+    --sidebar-foreground: 30 30% 95%;
+    --sidebar-primary: 21 90% 52%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 20 16% 17%;
+    --sidebar-accent-foreground: 30 30% 95%;
+    --sidebar-border: 20 14% 20%;
+    --sidebar-ring: 21 90% 52%;
+
+    --hrp-secondary: #fdba74;
+    --hrp-accent: #fb923c;
+    --hrp-navy: color-mix(in srgb, #fed7aa 28%, hsl(var(--foreground)) 72%);
+    --hrp-surface-muted: color-mix(in srgb, hsl(var(--card)) 68%, hsl(var(--background)) 32%);
+    --hrp-surface-hover: color-mix(in srgb, hsl(var(--primary)) 12%, hsl(var(--card)) 88%);
+    --hrp-primary-soft: color-mix(in srgb, hsl(var(--primary)) 16%, transparent);
+    --hrp-primary-soft-border: color-mix(in srgb, hsl(var(--primary)) 32%, transparent);
+    --hrp-primary-hover: color-mix(in srgb, hsl(var(--primary)) 84%, #ffffff 16%);
+    --hrp-selected-bg: color-mix(in srgb, hsl(var(--primary)) 14%, hsl(var(--card)) 86%);
+    --hrp-shadow-header: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 24px -16px rgba(0, 0, 0, 0.45);
+    --hrp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22), 0 16px 32px -24px rgba(0, 0, 0, 0.45);
+    --hrp-shadow-card-hover: 0 2px 8px rgba(0, 0, 0, 0.35), 0 24px 48px -22px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Keep user accent/background/sidebar presets working on internal surface */
+  [data-accent="blue"] body:has([data-ui-surface="hrp-internal"]) { --primary: 221 83% 43%; --primary-foreground: 0 0% 100%; --ring: 221 83% 43%; }
+  .dark[data-accent="blue"] body:has([data-ui-surface="hrp-internal"]) { --primary: 217 91% 60%; --primary-foreground: 0 0% 9%; --ring: 217 91% 60%; }
+  [data-accent="green"] body:has([data-ui-surface="hrp-internal"]) { --primary: 142 71% 35%; --primary-foreground: 0 0% 100%; --ring: 142 71% 35%; }
+  .dark[data-accent="green"] body:has([data-ui-surface="hrp-internal"]) { --primary: 142 71% 45%; --primary-foreground: 0 0% 9%; --ring: 142 71% 45%; }
+  [data-accent="rose"] body:has([data-ui-surface="hrp-internal"]) { --primary: 347 77% 50%; --primary-foreground: 0 0% 100%; --ring: 347 77% 50%; }
+  .dark[data-accent="rose"] body:has([data-ui-surface="hrp-internal"]) { --primary: 347 77% 62%; --primary-foreground: 0 0% 9%; --ring: 347 77% 62%; }
+  [data-accent="violet"] body:has([data-ui-surface="hrp-internal"]) { --primary: 262 83% 58%; --primary-foreground: 0 0% 100%; --ring: 262 83% 58%; }
+  .dark[data-accent="violet"] body:has([data-ui-surface="hrp-internal"]) { --primary: 262 83% 68%; --primary-foreground: 0 0% 9%; --ring: 262 83% 68%; }
+  [data-accent="orange"] body:has([data-ui-surface="hrp-internal"]) { --primary: 24 95% 45%; --primary-foreground: 0 0% 100%; --ring: 24 95% 45%; }
+  .dark[data-accent="orange"] body:has([data-ui-surface="hrp-internal"]) { --primary: 24 95% 55%; --primary-foreground: 0 0% 9%; --ring: 24 95% 55%; }
+  [data-accent="teal"] body:has([data-ui-surface="hrp-internal"]) { --primary: 173 80% 30%; --primary-foreground: 0 0% 100%; --ring: 173 80% 30%; }
+  .dark[data-accent="teal"] body:has([data-ui-surface="hrp-internal"]) { --primary: 173 80% 42%; --primary-foreground: 0 0% 9%; --ring: 173 80% 42%; }
+
+  [data-background="gray"] body:has([data-ui-surface="hrp-internal"]) { --background: 220 14% 96%; }
+  .dark[data-background="gray"] body:has([data-ui-surface="hrp-internal"]) { --background: 220 14% 12%; }
+  [data-background="blue"] body:has([data-ui-surface="hrp-internal"]) { --background: 210 40% 98%; }
+  .dark[data-background="blue"] body:has([data-ui-surface="hrp-internal"]) { --background: 210 40% 12%; }
+  [data-background="green"] body:has([data-ui-surface="hrp-internal"]) { --background: 150 30% 97%; }
+  .dark[data-background="green"] body:has([data-ui-surface="hrp-internal"]) { --background: 150 30% 12%; }
+  [data-background="cream"] body:has([data-ui-surface="hrp-internal"]) { --background: 48 100% 97%; }
+  .dark[data-background="cream"] body:has([data-ui-surface="hrp-internal"]) { --background: 30 20% 12%; }
+  [data-background="pink"] body:has([data-ui-surface="hrp-internal"]) { --background: 350 40% 98%; }
+  .dark[data-background="pink"] body:has([data-ui-surface="hrp-internal"]) { --background: 350 30% 12%; }
+
+  [data-sidebar="gray"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 220 14% 90%; --sidebar-foreground: 220 14% 20%; }
+  .dark[data-sidebar="gray"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 220 14% 16%; --sidebar-foreground: 220 14% 88%; }
+  [data-sidebar="blue"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 210 40% 92%; --sidebar-foreground: 210 40% 20%; }
+  .dark[data-sidebar="blue"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 210 40% 16%; --sidebar-foreground: 210 40% 90%; }
+  [data-sidebar="navy"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 222 47% 20%; --sidebar-foreground: 210 40% 98%; }
+  .dark[data-sidebar="navy"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 222 47% 14%; --sidebar-foreground: 210 40% 98%; }
+  [data-sidebar="violet"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 262 40% 90%; --sidebar-foreground: 262 40% 22%; }
+  .dark[data-sidebar="violet"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 262 40% 16%; --sidebar-foreground: 262 40% 90%; }
+  [data-sidebar="cream"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 48 100% 94%; --sidebar-foreground: 30 20% 25%; }
+  .dark[data-sidebar="cream"] body:has([data-ui-surface="hrp-internal"]) { --sidebar-background: 30 20% 16%; --sidebar-foreground: 40 40% 90%; }
+
+  [data-sidebar="gray"] body:has([data-ui-surface="hrp-internal"]),
+  [data-sidebar="blue"] body:has([data-ui-surface="hrp-internal"]),
+  [data-sidebar="navy"] body:has([data-ui-surface="hrp-internal"]),
+  [data-sidebar="violet"] body:has([data-ui-surface="hrp-internal"]),
+  [data-sidebar="cream"] body:has([data-ui-surface="hrp-internal"]) {
+    --sidebar-accent: color-mix(in oklab, hsl(var(--sidebar-background)) 90%, hsl(var(--sidebar-foreground)) 10%);
+    --sidebar-accent-foreground: var(--sidebar-foreground);
+    --sidebar-border: color-mix(in oklab, hsl(var(--sidebar-background)) 82%, hsl(var(--sidebar-foreground)) 18%);
+    --hrp-nav-ink: hsl(var(--sidebar-foreground));
+  }
 }
 
 @layer base {
@@ -190,6 +355,9 @@
   body {
     @apply bg-background text-foreground antialiased selection:bg-indigo-500/20 selection:text-indigo-900 dark:selection:text-indigo-200;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  body:has([data-ui-surface="hrp-internal"]) {
+    @apply selection:bg-orange-500/20 selection:text-orange-950 dark:selection:text-orange-100;
   }
 }
 
@@ -206,6 +374,30 @@
   background-color: hsl(var(--warning));
   border: 1px solid hsl(var(--warning-border));
   color: hsl(var(--warning-foreground));
+}
+
+/* Diagonal-hatched circle watermark used in bi.hrpartner.vn KPI tiles */
+.hrp-hatched-circle {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, hsl(var(--primary)) 12%, transparent) 0,
+    color-mix(in srgb, hsl(var(--primary)) 12%, transparent) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+/* Internal HRPartner card & pill primitives */
+[data-ui-surface="hrp-internal"] .hrp-card {
+  border-radius: 1.125rem;
+  border: 1px solid hsl(var(--border));
+  background-color: hsl(var(--card));
+  box-shadow: var(--hrp-shadow-card);
+}
+
+[data-ui-surface="hrp-internal"] .hrp-heading {
+  color: var(--hrp-navy);
+  letter-spacing: -0.02em;
 }
 
 /* Minimalist sleek scrollbar */

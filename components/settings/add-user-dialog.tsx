@@ -113,8 +113,11 @@ export function AddUserDialog({ trigger }: { trigger?: React.ReactNode }) {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         {trigger ?? (
-          <Button data-testid="add-user-button">
-            <UserPlus className="mr-2 h-4 w-4" />
+          <Button
+            data-testid="add-user-button"
+            className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
+          >
+            <UserPlus className="mr-1.5 h-4 w-4" />
             Thêm người dùng
           </Button>
         )}

@@ -85,6 +85,7 @@ export function ContractsPagination({
         <Button
           variant="outline"
           size="sm"
+          className="h-8 rounded-full border-border bg-card px-3 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
           disabled={query.page <= 1}
           onClick={() => router.push(hrefFor({ page: query.page - 1 }))}
         >
@@ -99,6 +100,7 @@ export function ContractsPagination({
         <Button
           variant="outline"
           size="sm"
+          className="h-8 rounded-full border-border bg-card px-3 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
           disabled={query.page >= pageCount}
           onClick={() => router.push(hrefFor({ page: query.page + 1 }))}
         >

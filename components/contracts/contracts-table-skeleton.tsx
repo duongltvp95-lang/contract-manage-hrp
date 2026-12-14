@@ -11,7 +11,7 @@ import {
 /** Table placeholder while the server list streams in (plan section 81). */
 export function ContractsTableSkeleton({ rows = 8 }: { rows?: number }) {
   return (
-    <div className="rounded-xl shadow-sm">
+    <div className="rounded-[18px] border border-border bg-card shadow-hrp-card overflow-hidden">
       <Table>
         <TableHeader>
           <TableRow>

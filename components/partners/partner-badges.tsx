@@ -16,10 +16,18 @@ export function PartnerStatusBadge({ status }: { status: PartnerStatus }) {
       data-testid={`partner-status-${status}`}
       className={
         active
-          ? "rounded-full border-emerald-200 bg-emerald-50 text-emerald-700"
-          : "rounded-full border-transparent bg-muted text-muted-foreground"
+          ? "gap-1.5 rounded-full border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-300"
+          : "gap-1.5 rounded-full border-border bg-muted px-2.5 py-0.5 font-medium text-muted-foreground"
       }
     >
+      <span
+        aria-hidden="true"
+        className={
+          active
+            ? "h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400"
+            : "h-1.5 w-1.5 rounded-full bg-muted-foreground/60"
+        }
+      />
       {PARTNER_STATUS_LABELS[status]}
     </Badge>
   );
@@ -47,7 +55,7 @@ export function CompanyBadges({ companies }: { companies: string[] }) {
     <Badge
       variant="secondary"
       data-testid="partner-company-badge"
-      className="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+      className="rounded-full border border-sky-500/30 bg-sky-500/12 px-2.5 py-0.5 text-xs font-medium text-sky-800 dark:text-sky-300"
     >
       {joined}
     </Badge>

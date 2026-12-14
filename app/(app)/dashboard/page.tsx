@@ -1,4 +1,14 @@
-import { AlertCircle, AlertTriangle, ArrowUpRight, Clock, FileText } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowUpRight,
+  Building2,
+  Clock,
+  FileText,
+  LayoutDashboard,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
 import { cache, Suspense } from "react";
 
@@ -52,7 +62,7 @@ async function UndatedMetricCard({
       badgeText={total !== null && total > 0 ? "Cần kiểm tra" : undefined}
       hint="Chưa có ngày ký / ngày hết hạn"
       tone="warning"
-      icon={<AlertTriangle className="h-5 w-5 text-amber-500" />}
+      icon={<AlertTriangle className="h-4 w-4" />}
     />
   );
 }
@@ -85,7 +95,7 @@ async function DashboardMetricsSection({
           value={metrics.ok ? metrics.data.total : "—"}
           badgeText={metrics.ok ? `${metrics.data.active} còn hiệu lực` : undefined}
           hint="Không tính hợp đồng đã lưu trữ"
-          icon={<FileText className="h-5 w-5" />}
+          icon={<FileText className="h-4 w-4" />}
         />
         <MetricCard
           testId="metric-expiring-soon"
@@ -94,7 +104,7 @@ async function DashboardMetricsSection({
           badgeText="Trong 90 ngày"
           hint={`Từ ${formatDateOnly(window.from)} đến ${formatDateOnly(window.to)}`}
           tone="warning"
-          icon={<Clock className="h-5 w-5" />}
+          icon={<Clock className="h-4 w-4" />}
         />
         <MetricCard
           testId="metric-expired"
@@ -103,7 +113,7 @@ async function DashboardMetricsSection({
           badgeText={metrics.ok && metrics.data.expired > 0 ? "Cần xử lý" : undefined}
           hint={`Ngày hết hạn trước ${formatDateOnly(window.from)}`}
           tone="danger"
-          icon={<AlertCircle className="h-5 w-5" />}
+          icon={<AlertCircle className="h-4 w-4" />}
         />
         <Suspense fallback={<Skeleton className="h-[7.5rem] rounded-xl" />}>
           <UndatedMetricCard undatedPromise={undatedPromise} />
@@ -183,21 +193,85 @@ async function DashboardContent() {
   const undatedPromise = getCachedUndatedContracts(user.organizationId);
 
   return (
-    <div className="space-y-6 p-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-1">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight">Tổng quan</h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+    <div className="space-y-5 p-4 sm:p-6">
+      {/* Hero bar matching bi.hrpartner.vn */}
+      <header className="rounded-[18px] border border-border bg-card px-5 py-4 shadow-hrp-card flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl sm:text-[26px] font-bold tracking-[-0.02em] text-[var(--hrp-navy)]">
+              Tổng quan
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Hệ thống ổn định
             </span>
           </div>
           <p className="text-sm text-muted-foreground">
-            Xin chào, <span className="font-medium text-foreground">{user.fullName ?? user.email}</span> · Theo dõi hợp đồng theo thời gian thực
+            Xin chào, <span className="font-semibold text-[var(--hrp-navy)]">{user.fullName ?? user.email}</span> · Theo dõi hợp đồng theo thời gian thực
           </p>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border bg-[var(--hrp-surface-muted)] p-1">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))]">
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              Không gian làm việc
+            </span>
+            <Link
+              href="/contracts"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-[var(--hrp-navy)]"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Hợp đồng
+            </Link>
+            <Link
+              href="/partners"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-[var(--hrp-navy)]"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Đối tác
+            </Link>
+          </div>
+          <Button
+            asChild
+            className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
+          >
+            <Link href="/contracts/new">
+              <Plus className="h-3.5 w-3.5" />
+              Thêm hợp đồng
+            </Link>
+          </Button>
+        </div>
       </header>
+
+      {/* Quick launch bar matching bi.hrpartner.vn */}
+      <section
+        aria-label="Truy cập nhanh"
+        className="rounded-[16px] border border-border bg-card px-5 py-3.5 shadow-hrp-card space-y-2.5"
+      >
+        <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--hrp-navy)]">
+          <Sparkles className="h-3.5 w-3.5 text-primary" />
+          <span>Truy cập nhanh</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { label: "Hợp đồng còn hiệu lực", href: "/contracts" },
+            { label: "Sắp hết hạn (90 ngày)", href: "/contracts?preset=expiring90" },
+            { label: "Đã hết hạn", href: "/contracts?scope=expired" },
+            { label: "Không xác định thời hạn", href: "/contracts?scope=undated" },
+            { label: "Chưa có tệp đính kèm", href: "/contracts?scope=no-files" },
+            { label: "Danh bạ đối tác", href: "/partners" },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="inline-flex items-center rounded-full border border-border bg-[var(--hrp-surface-muted)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--hrp-navy)] transition-all hover:border-[var(--hrp-primary-soft-border)] hover:bg-[var(--hrp-surface-hover)] hover:-translate-y-px"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </section>
 
       <Suspense fallback={<DashboardMetricsSkeleton />}>
         <DashboardMetricsSection
@@ -206,61 +280,114 @@ async function DashboardContent() {
         />
       </Suspense>
 
-      <Card className="rounded-2xl border border-border/80 shadow-sm bg-card overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/40">
-          <CardTitle className="text-base font-semibold tracking-tight">Hợp đồng gần đây</CardTitle>
-          <Button variant="ghost" size="sm" asChild className="text-xs text-muted-foreground hover:text-emerald-600 gap-1 h-8">
+      <Card className="rounded-[18px] border border-border shadow-hrp-card bg-card overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 py-4 border-b border-border/60">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              aria-hidden="true"
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-[var(--hrp-primary-soft)] border border-[var(--hrp-primary-soft-border)] text-primary"
+            >
+              <FileText className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <CardTitle className="text-[15px] font-semibold tracking-tight text-[var(--hrp-navy)]">
+                Hợp đồng gần đây
+              </CardTitle>
+              <p className="text-xs text-muted-foreground truncate">
+                Các hợp đồng vừa tạo hoặc mới cập nhật gần nhất
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            asChild
+            className="h-8 rounded-full border-border bg-card px-3.5 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)] gap-1 shrink-0"
+          >
             <Link href="/contracts">
               Xem tất cả <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </Button>
         </CardHeader>
-        <CardContent className="pt-4">
+        <CardContent className="p-4 sm:p-5">
           <Suspense fallback={<DashboardRowsSkeleton />}>
             <RecentContractsSection organizationId={user.organizationId} />
           </Suspense>
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl border border-border/80 shadow-sm bg-card overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/40">
-          <CardTitle className="text-base font-semibold tracking-tight">Hợp đồng sắp hết hạn</CardTitle>
-          <Button variant="ghost" size="sm" asChild className="text-xs text-muted-foreground hover:text-emerald-600 gap-1 h-8">
+      <Card className="rounded-[18px] border border-border shadow-hrp-card bg-card overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 py-4 border-b border-border/60">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              aria-hidden="true"
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-400"
+            >
+              <Clock className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <CardTitle className="text-[15px] font-semibold tracking-tight text-[var(--hrp-navy)]">
+                Hợp đồng sắp hết hạn
+              </CardTitle>
+              <p className="text-xs text-muted-foreground truncate">
+                Danh sách hợp đồng đến hạn trong vòng 90 ngày tới
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            asChild
+            className="h-8 rounded-full border-border bg-card px-3.5 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)] gap-1 shrink-0"
+          >
             <Link href="/contracts?preset=expiring90">
               Xem tất cả <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </Button>
         </CardHeader>
-        <CardContent className="pt-4">
+        <CardContent className="p-4 sm:p-5">
           <Suspense fallback={<DashboardRowsSkeleton />}>
             <ExpiringContractsSection organizationId={user.organizationId} />
           </Suspense>
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl border border-border/80 shadow-sm bg-card overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/40">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <CardTitle className="text-base font-semibold tracking-tight">
-                Hợp đồng không xác định thời hạn
-              </CardTitle>
-              <Suspense fallback={null}>
-                <UndatedContractsBadge undatedPromise={undatedPromise} />
-              </Suspense>
+      <Card className="rounded-[18px] border border-border shadow-hrp-card bg-card overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 py-4 border-b border-border/60 gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <span
+              aria-hidden="true"
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-400 mt-0.5"
+            >
+              <AlertTriangle className="h-4 w-4" />
+            </span>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-[15px] font-semibold tracking-tight text-[var(--hrp-navy)]">
+                  Hợp đồng không xác định thời hạn
+                </CardTitle>
+                <Suspense fallback={null}>
+                  <UndatedContractsBadge undatedPromise={undatedPromise} />
+                </Suspense>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Các hợp đồng chưa có ngày ký, thiếu ngày hết hạn hoặc là hợp đồng vô thời hạn / không giới hạn
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Các hợp đồng chưa có ngày ký, thiếu ngày hết hạn hoặc là hợp đồng vô thời hạn / không giới hạn
-            </p>
           </div>
-          <Button variant="ghost" size="sm" asChild className="text-xs text-muted-foreground hover:text-amber-600 gap-1 h-8">
+          <Button
+            variant="outline"
+            size="sm"
+            asChild
+            className="h-8 rounded-full border-border bg-card px-3.5 text-xs font-medium text-[var(--hrp-navy)] hover:border-amber-600/50 hover:bg-amber-500/10 gap-1 shrink-0"
+          >
             <Link href="/contracts?scope=undated">
               Xem tất cả <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </Button>
         </CardHeader>
-        <CardContent className="pt-4 space-y-4">
-          <Alert className="border-amber-300/80 bg-amber-50/70 text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/30 dark:text-amber-200">
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          <Alert className="rounded-[14px] border-amber-500/30 bg-amber-500/[0.06] text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/30 dark:text-amber-200">
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <AlertTitle className="font-semibold text-amber-950 dark:text-amber-200">
               Cảnh báo: Cần kiểm tra lại điều khoản hiệu lực hợp đồng
@@ -291,7 +418,7 @@ function DashboardMetricsSkeleton() {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {[0, 1, 2, 3].map((index) => (
-        <Skeleton key={index} className="h-[7.5rem] rounded-xl" />
+        <Skeleton key={index} className="h-[7.5rem] rounded-[18px]" />
       ))}
     </div>
   );
@@ -301,7 +428,7 @@ function DashboardRowsSkeleton({ rows = DASHBOARD_LIST_LIMIT }: { rows?: number 
   return (
     <div className="space-y-3 py-1">
       {Array.from({ length: rows }).map((_, index) => (
-        <Skeleton key={index} className="h-9 w-full rounded-md" />
+        <Skeleton key={index} className="h-9 w-full rounded-lg" />
       ))}
     </div>
   );
@@ -310,17 +437,15 @@ function DashboardRowsSkeleton({ rows = DASHBOARD_LIST_LIMIT }: { rows?: number 
 /** Plan section 81 — the dashboard's loading state. */
 function DashboardSkeleton() {
   return (
-    <div className="space-y-6 p-6">
-      <div className="space-y-2">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-4 w-64" />
-      </div>
+    <div className="space-y-5 p-4 sm:p-6">
+      <Skeleton className="h-[88px] w-full rounded-[18px]" />
+      <Skeleton className="h-[92px] w-full rounded-[16px]" />
 
       <DashboardMetricsSkeleton />
 
-      <Skeleton className="h-56 rounded-2xl" />
-      <Skeleton className="h-56 rounded-2xl" />
-      <Skeleton className="h-56 rounded-2xl" />
+      <Skeleton className="h-56 rounded-[18px]" />
+      <Skeleton className="h-56 rounded-[18px]" />
+      <Skeleton className="h-56 rounded-[18px]" />
     </div>
   );
 }

@@ -297,8 +297,12 @@ export function PartnerImportSheet() {
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>
-        <Button variant="outline" data-testid="partner-import-button">
-          <FileSpreadsheet className="mr-2 h-4 w-4" />
+        <Button
+          variant="outline"
+          data-testid="partner-import-button"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+        >
+          <FileSpreadsheet className="mr-1.5 h-4 w-4" />
           Nhập từ Excel
         </Button>
       </SheetTrigger>

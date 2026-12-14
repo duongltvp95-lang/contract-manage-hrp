@@ -55,19 +55,19 @@ async function SettingsContent() {
       : null;
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="space-y-5 p-4 sm:p-6">
       <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Cài đặt</h1>
+        <h1 className="text-2xl font-bold tracking-[-0.02em] text-[var(--hrp-navy)]">Cài đặt</h1>
         <p className="text-sm text-muted-foreground">
           Hồ sơ cá nhân, đơn vị tổ chức và bảo mật tài khoản.
         </p>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <Card className="h-full flex flex-col justify-between">
+          <Card className="h-full flex flex-col justify-between rounded-[18px] border border-border bg-card shadow-hrp-card">
             <CardHeader>
-              <CardTitle>Hồ sơ cá nhân</CardTitle>
+              <CardTitle className="text-[15px] font-semibold text-[var(--hrp-navy)]">Hồ sơ cá nhân</CardTitle>
               <CardDescription>Sửa tên hiển thị và xem thông tin tài khoản của bạn.</CardDescription>
             </CardHeader>
             <CardContent className="flex-1">
@@ -80,27 +80,27 @@ async function SettingsContent() {
           </Card>
         </div>
 
-        <div className="lg:col-span-5 flex flex-col gap-6">
-          <Card>
+        <div className="lg:col-span-5 flex flex-col gap-5">
+          <Card className="rounded-[18px] border border-border bg-card shadow-hrp-card">
             <CardHeader className="pb-3">
-              <CardTitle>Tổ chức</CardTitle>
+              <CardTitle className="text-[15px] font-semibold text-[var(--hrp-navy)]">Tổ chức</CardTitle>
               <CardDescription>
                 Thông tin đơn vị quản lý hợp đồng.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {organization.ok ? (
-                <div className="rounded-lg border bg-muted/30 p-3.5 space-y-2.5">
+                <div className="rounded-[14px] border border-border/80 bg-[var(--hrp-surface-muted)] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-muted-foreground">Tên đơn vị:</span>
-                    <span className="font-semibold text-foreground" data-testid="organization-name">
+                    <span className="font-semibold text-[var(--hrp-navy)]" data-testid="organization-name">
                       {organization.data.name}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-muted-foreground">Mã số thuế (MST):</span>
                     <span
-                      className="font-mono text-xs text-muted-foreground bg-background px-2 py-0.5 rounded border"
+                      className="font-mono text-xs text-muted-foreground bg-card px-2 py-0.5 rounded border border-border"
                       data-testid="organization-tax-code"
                     >
                       {organization.data.taxCode}
@@ -116,20 +116,27 @@ async function SettingsContent() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="rounded-[18px] border border-border bg-card shadow-hrp-card">
             <CardHeader className="pb-3">
-              <CardTitle>Bảo mật & Đăng nhập</CardTitle>
+              <CardTitle className="text-[15px] font-semibold text-[var(--hrp-navy)]">Bảo mật & Đăng nhập</CardTitle>
               <CardDescription>Đổi mật khẩu truy cập và kết thúc phiên làm việc.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <Button variant="outline" asChild className="h-10 justify-center">
+                <Button
+                  variant="outline"
+                  asChild
+                  className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] hover:border-primary hover:bg-[var(--hrp-surface-muted)] justify-center"
+                >
                   <Link href="/auth/update-password" data-testid="change-password-link">
-                    <KeyRound className="mr-2 h-4 w-4" />
+                    <KeyRound className="mr-1.5 h-4 w-4" />
                     Đổi mật khẩu
                   </Link>
                 </Button>
-                <LogoutButton variant="outline" className="h-10 justify-center" />
+                <LogoutButton
+                  variant="outline"
+                  className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] hover:border-destructive/50 hover:text-destructive justify-center"
+                />
               </div>
             </CardContent>
           </Card>
@@ -137,10 +144,10 @@ async function SettingsContent() {
       </div>
 
       {isAdmin ? (
-        <Card data-testid="user-management-section" className="w-full">
+        <Card data-testid="user-management-section" className="w-full rounded-[18px] border border-border bg-card shadow-hrp-card">
           <CardHeader className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div className="space-y-1.5">
-              <CardTitle>Quản lý người dùng</CardTitle>
+              <CardTitle className="text-[15px] font-semibold text-[var(--hrp-navy)]">Quản lý người dùng</CardTitle>
               <CardDescription>
                 Thêm tài khoản cho tổ chức. Hệ thống hỗ trợ{" "}
                 <strong className="text-foreground">vô hiệu hoá</strong> (giữ row) và{" "}
@@ -194,21 +201,21 @@ export default function SettingsPage() {
 
 function SettingsSkeleton() {
   return (
-    <div className="space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="space-y-5 p-4 sm:p-6">
       <div className="space-y-2">
         <Skeleton className="h-8 w-36" />
         <Skeleton className="h-4 w-72" />
       </div>
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <Skeleton className="h-[360px] w-full rounded-xl" />
+          <Skeleton className="h-[360px] w-full rounded-[18px]" />
         </div>
-        <div className="lg:col-span-5 flex flex-col gap-6">
-          <Skeleton className="h-[160px] w-full rounded-xl" />
-          <Skeleton className="h-[160px] w-full rounded-xl" />
+        <div className="lg:col-span-5 flex flex-col gap-5">
+          <Skeleton className="h-[160px] w-full rounded-[18px]" />
+          <Skeleton className="h-[160px] w-full rounded-[18px]" />
         </div>
       </div>
-      <Skeleton className="h-[280px] w-full rounded-xl" />
+      <Skeleton className="h-[280px] w-full rounded-[18px]" />
     </div>
   );
 }
