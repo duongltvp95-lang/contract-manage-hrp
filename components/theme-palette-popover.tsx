@@ -136,11 +136,11 @@ export function ThemePalettePopover({
           size="icon"
           aria-label="Đổi màu giao diện"
           data-testid="theme-palette-button"
-          className="h-9 w-9 rounded-full border border-border/80 bg-card shadow-2xs transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)]"
+          className="h-9 w-9 rounded-full border border-border/80 bg-card shadow-sm transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)]"
         >
           <span
             aria-hidden="true"
-            className="h-4 w-4 rounded-full bg-primary ring-2 ring-primary/20 shadow-xs"
+            className="h-4 w-4 rounded-full bg-primary ring-2 ring-primary/20 shadow-sm"
           />
         </Button>
       </PopoverTrigger>
@@ -196,7 +196,7 @@ export function ThemePalettePopover({
           </div>
 
           <div className="space-y-2">
-            <p className="text-sm font-medium">Màu sidebar</p>
+            <p className="text-sm font-medium">Màu thanh điều hướng</p>
             <div className="grid grid-cols-6 gap-1">
               {Object.values(SIDEBAR_PRESETS).map((preset) => (
                 <Swatch

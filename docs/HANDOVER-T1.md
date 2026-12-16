@@ -1,11 +1,11 @@
 # BÀN GIAO VỊ TRÍ T1 — DỰ ÁN CONTRACT MANAGER
 
 > Cập nhật chính sách ngày 02/11/2026: ứng dụng không sử dụng 2FA theo yêu cầu người dùng.
-> Xem [biên bản bỏ 2FA](NO-2FA-2026-11-02.md). Các số liệu và trạng thái nhánh bên dưới là snapshot 15/10.
+> Xem [biên bản bỏ 2FA](NO-2FA-2026-11-02.md).
 
 > Tài liệu dành cho **T1 mới** tiếp quản. Đọc hết trước khi ra quyết định hay giao việc.
 >
-> **Lần cập nhật: 2026-10-15** — đã đối chiếu lại toàn bộ với codebase + dữ liệu thật sau Round 39.
+> **Lần cập nhật: 2026-12-16** — đồng bộ theo `origin/main` sau PR #13 (`A01`–`A14`), PR #14 (tối ưu Dashboard), PR #15 (vá phụ thuộc production / Next.js `16.4.6`), PR #2 (tối ưu Gemini extraction), PR #16 (đồng bộ giao diện `bi.hrpartner.vn`) và đợt hoàn thiện UI hậu PR #16.
 > File này **không** chứa mật khẩu / PAT / `service_role` / R2 secret.
 
 ---
@@ -13,18 +13,15 @@
 ## 0. TÓM TẮT 1 PHÚT
 
 - **App**: quản lý hợp đồng + danh bạ đối tác cho **HRP / HR VN**.
-- **Production**: `https://cm.hrpartner.vn` (chính, đã nối xong) + `https://contract-manage-hrp.vercel.app` (auto-deploy từ `main`).
-- **Git**: `main` = Round 39 đã merge và deploy, `origin/main` đồng bộ `0 0`, working tree **sạch hoàn toàn**.
-- **Trạng thái**: Wave 1 + **round 2 → 39 đều đã merge & deploy**. **KHÔNG còn task nào dở.**
-- **Kiểm thử**: **343 Unit tests (28 test files - 100% pass)**, 27 Integration test files, 18 E2E spec files, 30 migrations đã áp dụng.
-- **An ninh & Bảo vệ**: CSP headers, Rate limit đăng nhập 5 lần khóa 15p + thử tối đa 1 tài khoản khác, Audit log 18 hành động (gồm export partners), CI auto-deploy guard.
-- **Việc đầu tiên khi tiếp quản**: đọc §1–§4, rồi chờ Owner giao round tiếp theo.
-- **Quy tắc bắt buộc**: `.cursor/rules/agent-working-rules.mdc` (10 điều) — đọc trước khi code.
+- **Production**: `https://cm.hrpartner.vn` (chính, đã nối xong) + `https://contract-manage-hrp.vercel.app` (auto-deploy trực tiếp từ `main` sau khi cổng CI + branch protection xanh).
+- **Trạng thái tính năng**: Wave 1 + Round 2 → 39 + Bộ sửa nợ kỹ thuật **A01–A14** (PR #13) + Tối ưu Dashboard (PR #14) + Vá lỗ hổng phụ thuộc production (PR #15) + Tối ưu Gemini extraction & pdf-text (PR #2) + Đồng bộ giao diện `bi.hrpartner.vn` với thanh `AppTopNav` ngang (PR #16, giữ nguyên `/login`) + Sửa hoàn thiện Tailwind v3 / tương phản preset `navy` / hydration `/admin/logs` / dọn sidebar legacy.
+- **Quy mô hiện tại**: **55 tệp Unit test** (`595` test cases), **24 tệp Integration**, **22 tệp E2E**, **57 migration SQL** trong `supabase/migrations/`.
+- **An ninh & Bảo vệ**: RLS phân quyền hợp đồng lưu trữ (`can_manage_archived`), upload staging R2 chống ghi đè, CSP headers, Rate limit đăng nhập, Audit log đầy đủ + xuất tối đa 5.000 dòng kèm thông báo cắt ngưỡng, CI bắt buộc `lint · typecheck · unit · calendar dual-TZ · pnpm audit --prod --audit-level=low · build` + `deployment guard`.
+- **Tồn đọng chưa xác minh (không coi là lỗi)**: cấu hình Lifecycle bucket R2 (token S3 hiện tại nhận `403` khi đọc lifecycle); hai trường hợp quyền đọc live trên production (Owner `can_manage_archived = true` và user tổ chức khác); chưa chạy lại bộ E2E trên trình duyệt thật sau đợt đổi UI PR #16.
+- **Việc đầu tiên khi tiếp quản**: đọc §1–§4 và đối chiếu `git log -n 10 --oneline origin/main`, rồi chờ Owner giao nhiệm vụ tiếp theo.
+- **Quy tắc bắt buộc**: `AGENTS.md` (đọc hướng dẫn Next.js tại `node_modules/next/dist/docs/` trước khi sửa code Next.js) và `.cursor/rules/agent-working-rules.mdc`.
 
-> ⚠️ **Tài liệu handover cũ đã LỖI THỜI, đừng dùng làm nguồn quyết định.**
-> Bảng đối chiếu ở §9 liệt kê chính xác những gì đã sai. Quan trọng nhất:
-> handover `docs/handovers/HANDOVER-NEXT-AI-2026-10-10.md` §9 còn ghi *"round 32 CHƯA merge main"* —
-> **đã merge rồi** (commit `b74faa7`). Hãy tin `git` trước, tin tài liệu sau.
+> ⚠️ **Tin `git` trước, tin tài liệu sau.** Các số liệu chi tiết bên dưới (§5 dữ liệu bảng) mang tính lịch sử tham chiếu từ lần kiểm kê cũ trừ khi ghi rõ ngày kiểm tra mới.
 
 ---
 
@@ -57,20 +54,21 @@ Browser → Next.js (Vercel, region icn1/Seoul) → Supabase (Auth + PostgreSQL 
                                         → Cloudflare R2 (file PDF/ảnh, bucket private)
 ```
 
-- **Stack**: Next.js 16.3.8 (App Router, Turbopack, `cacheComponents`), React 19, TypeScript strict, pnpm.
-- **Thư viện đã chốt**: Radix/shadcn-style, react-hook-form, zod, react-dropzone, react-pdf (pdfjs-dist 6),
-  date-fns, lucide-react, sonner, **exceljs** (import/export Excel),
+- **Stack**: Next.js `16.4.6` (App Router, Turbopack, `cacheComponents`), React `19`, TypeScript `5` strict, Tailwind CSS `3.4`, pnpm `11.25.0`.
+- **Thư viện đã chốt**: Radix/shadcn-style, react-hook-form, zod, react-dropzone, react-pdf (`pdfjs-dist` 6),
+  date-fns, lucide-react, sonner, **exceljs** (import/export Excel, kèm override bảo mật `uuid@11.1.1`, `unzipper@0.12.5`, `@hrp/minimatch-compat@11.0.10`, `@hrp/glob-compat@14.0.7`),
   `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`. Test: **Vitest 5 + Playwright 1.63**.
+- **Giao diện nội bộ**: Thanh điều hướng ngang `components/app-topnav.tsx` (`bi.hrpartner.vn`, scope `body:has([data-ui-surface="hrp-internal"])`, font `Be Vietnam Pro` + `Geist Mono`), tách biệt hoàn toàn với `/login` và `/auth/*`.
 - **Supabase**: project ref `vohrerrbthbrkwjllnlj`, region `ap-northeast-2` (Seoul), PostgreSQL 17.
   Auth email/password (không public sign-up). Key dạng `sb_publishable_` / `sb_secret_`.
 - **R2**: bucket `hrp-contract` (PRIVATE), account `7cb198fc…` (xem `.env.local`).
 
 ### Dữ liệu cốt lõi
 
-`organizations` · `profiles` (role admin/user + `is_tombstone` + 3 cột màu) · `companies` ·
-`partners` · `partner_companies` (junction nhiều–nhiều) · `contracts` · `contract_files` ·
-`audit_logs` · `rate_limit_counters`.
-Tổng **30 migration** trong `supabase/migrations/`.
+`organizations` · `profiles` (role admin/user + `can_manage_archived` + `is_tombstone` + 3 cột màu) · `companies` ·
+`partners` · `partner_companies` (junction nhiều–nhiều) · `contracts` · `contract_files` · `contract_upload_intents` ·
+`r2_cleanup_queue` · `audit_logs` · `rate_limit_counters`.
+Tổng **57 migration** trong `supabase/migrations/`.
 
 ---
 
@@ -101,18 +99,17 @@ Tóm tắt các round chính:
 | **R38** | Bảng màu mới Slate & Indigo · Rate limit 5 lần sai khóa 15p + cơ chế thử tối đa 1 tài khoản khác · Cảnh báo tiếng Việt rõ ràng |
 | **R39** | Security Headers & CSP phân tách Dev/Prod · Audit log `export_partners` · Auto-deploy guard trong CI · Script `fix-workspace-acl.ps1` · Tài liệu 2FA `docs/SETUP-2FA.md` |
 
-### 📦 Git hiện tại — đã đồng bộ, KHÔNG có task merge nào dở
+### ✅ Các đợt cập nhật sau Round 39 (đã merge & deploy Production)
 
-```
-faa3492  chore(security): toi uu CSP cho dev va prod, dong bo HANDOVER-T1 va tao SETUP-2FA guide   ← main, origin/main
-6478d63  fix(ops): toi uu script fix-workspace-acl.ps1 ho tro takeown
-04b3aaf  feat(security): bo sung CSP headers, audit export doi tac, auto-deploy guard va cap nhat handover T2
-7b704a6  feat(auth): ho tro dang nhap toi da 1 tai khoan khac khi tai khoan chinh bi khoa 15 phut
-b67eea5  fix(auth): khoa cung nut dang nhap sau 5 lan sai kem countdown 15 phut va luu localStorage
-```
+| PR / Mốc | Nội dung chính |
+|---|---|
+| **PR #13 (`a1af210`)** | Hoàn tất toàn bộ bộ sửa nợ kỹ thuật **A01–A14** (RLS hợp đồng lưu trữ, upload staging R2 chống ghi đè, kiểm soát Excel zip-bomb, bảo toàn audit khi xoá user, Gemini finishReason/empty rejection, phân trang đối tác >1.000 dòng, xuất audit có giới hạn rõ ràng, khóa script vận hành cũ) + áp dụng đủ 6 migration Wave 1 & Wave 2 lên DB Production |
+| **PR #14 (`d7e5a28`)** | Tối ưu Dashboard: thu gọn cột cho bảng *Gần đây* & *Sắp hết hạn*, tách streaming thẻ thứ 4 để bỏ truy vấn đếm trùng hợp đồng không xác định thời hạn (giảm từ 5 → 4 truy vấn) |
+| **PR #15 (`01f1f32`)** | Vá toàn bộ 11 advisory production: nâng `next`/`eslint-config-next` `16.4.1` → `16.4.6`, `minimatch` `11.0.10`, `exceljs>unzipper` `0.12.5`, tạo shim `packages/glob-compat` (`glob@14.0.7`) → `pnpm audit --prod --audit-level=low` đạt 0 lỗ hổng |
+| **PR #2 (`6a4d257`)** | Tối ưu Gemini extraction (Files API / fallback / cấu hình model) và sửa xử lý `pdf-text` |
+| **PR #16 (`fa8fe0a`)** | Đồng bộ giao diện vùng sau đăng nhập theo `bi.hrpartner.vn` (`AppTopNav`, bảng màu `#FFF5EC` / `#C2410C`, `Be Vietnam Pro` + `Geist Mono`), cô lập giữ nguyên `/login` và `/auth/*` |
+| **Hậu PR #16** | Vá các class Tailwind v3 (`/12` → `/[0.12]`, `shadow-2xs`/`shadow-xs` → `shadow-sm`), sửa lỗi tương phản hover TopNav trên preset `data-sidebar="navy"`, đồng bộ `html` background với preset `data-background`, bỏ cụm link lặp trong Hero bar Dashboard, fix hydration React `#418` tại `components/admin/logs-table.tsx` (`timeZone: BUSINESS_TIME_ZONE`), dọn `components/app-sidebar.tsx` + `components/ui/sidebar.tsx`, cập nhật `HANDOVER-T1.md` |
 
-- `git rev-list --left-right --count origin/main...main` → `0  0`
-- Working tree **sạch hoàn toàn**.
 - Ứng dụng không dùng 2FA theo chính sách hiện hành: [NO-2FA-2026-11-02.md](NO-2FA-2026-11-02.md).
 
 ### ✅ Các mục "dở dang" trong handover cũ — ĐÃ ĐÓNG
@@ -231,8 +228,9 @@ typecheck · lint (0 warning) · build · unit · FULL integration · FULL e2e
 
 ### CI (GitHub Actions, `.github/workflows/ci.yml`)
 
-3 job: `quality` (lint · typecheck · unit · build, **luôn chạy**) · `integration` ·
-`e2e` (Playwright + upload report). Job integration/e2e tự skip khi thiếu secrets.
+2 job chính trên `push`/`pull_request`:
+- `quality` (`lint · typecheck · audit · build · unit`): chạy `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `TZ=UTC pnpm test`, kiểm tra lịch Việt Nam dưới múi giờ `TZ=America/Los_Angeles`, `pnpm audit --prod --audit-level=low`, và `pnpm build` với biến placeholder.
+- `deploy-guard` (`deployment guard (all gates green)`): cổng bảo vệ nhánh trước khi merge vào `main` và tự động deploy Vercel Production.
 
 ---
 
@@ -387,19 +385,9 @@ Sau đó xoá hẳn 3 thư mục để tạo lại sạch:
 
 ## 12. Việc ngay sau khi tiếp quản
 
-**Không có task kỹ thuật nào dở.** Việc của T1 mới:
-
-1. **Đọc** §1–§4 của file này + rule workspace.
-2. **Xác nhận** với Owner: có tiếp tục round 33 không, hoặc dừng ở đây.
-3. **Nếu Owner muốn verify thêm**: chạy full integration + e2e trên `main` (`b74faa7`) để có số liệu
-   thật cho round 32 (hiện mới chỉ verify typecheck/lint/unit/build). Sau đó **bắt buộc** chạy
-   `scripts/check-partner-count.ts` để xác nhận đối tác test về 0.
-4. **Cập nhật rule workspace §6** — câu "app cố ý không có chức năng xoá" đã lỗi thời từ round 19.
-   Cần Owner duyệt vì đây là quy ước nghiệp vụ.
-5. **Ý tưởng tương lai** (Owner từng nhắc, chưa làm):
-   - Pagination cho Đối tác → khi có thì chuyển bộ lọc client (R30) xuống server.
-   - Export CSV (hiện chỉ txt/xlsx).
-   - Cảnh báo thực tế khoá "Khu vực" trong chống trùng import (khoá yếu nhất — có thể gộp nhầm
-     đối tác cùng miền).
-   - Audit cho hành động export đối tác (hiện chưa ghi).
-   - Wave 2 (OCR/AI): boundary đã chuẩn bị (mỗi file có `contract_id + file_id + object_key`).
+1. **Đối chiếu `git log -n 10 --oneline origin/main`** và đọc §0–§4 của file này cùng `AGENTS.md`.
+2. **Smoke trực quan trên Production (`https://cm.hrpartner.vn`)** sau khi đăng nhập (desktop + mobile, Dark mode, `ThemePalettePopover` gồm preset `navy`).
+3. **Các mục tồn đọng có thể làm khi Owner yêu cầu:**
+   - Đối chứng quy tắc Lifecycle trên bucket Cloudflare R2 (`hrp-contract`) khi có quyền đọc cấu hình R2.
+   - Đối chứng live 2 trường hợp quyền đọc (Owner `can_manage_archived = true` và người dùng thuộc tổ chức khác) khi có phiên đăng nhập phù hợp.
+   - Đồng bộ working tree cục bộ `D:\HRP-app\Contract-mange-hrp` lên `origin/main` và dọn worktree/nhánh cũ đã merge sau khi Owner xác nhận `stash@{1}` và tệp cục bộ không còn cần giữ.

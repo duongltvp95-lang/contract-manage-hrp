@@ -34,7 +34,7 @@ const ThemeSwitcher = () => {
           variant="ghost"
           size="icon"
           aria-label="Chuyển chế độ sáng tối"
-          className="h-9 w-9 rounded-full border border-border/80 bg-card text-muted-foreground shadow-2xs transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)] hover:text-foreground"
+          className="h-9 w-9 rounded-full border border-border/80 bg-card text-muted-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)] hover:text-foreground"
         >
           {theme === "light" ? (
             <Sun
