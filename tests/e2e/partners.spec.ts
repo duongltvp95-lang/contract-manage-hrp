@@ -69,8 +69,12 @@ test.describe("partner flow", () => {
   test("adds a partner and shows it in the list", async ({ page }) => {
     await login(page);
 
-    // The sidebar carries the new item, in the owner's order.
-    await expect(page.getByRole("link", { name: "Đối tác" })).toBeVisible();
+    // The top navigation carries the item, in the owner's order.
+    await expect(
+      page
+        .getByRole("navigation", { name: "Điều hướng chính" })
+        .getByRole("link", { name: "Đối tác", exact: true }),
+    ).toBeVisible();
 
     await gotoAndSettle(page, "/partners");
     await expect(page.getByRole("heading", { name: "Đối tác", level: 1 })).toBeVisible();

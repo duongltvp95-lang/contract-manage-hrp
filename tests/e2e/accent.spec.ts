@@ -114,7 +114,7 @@ test.describe("theme palette (round 12–14)", () => {
     await openPalette(page);
     await expect(page.getByText("Màu chủ đạo")).toBeVisible();
     await expect(page.getByText("Màu nền")).toBeVisible();
-    await expect(page.getByText("Màu sidebar")).toBeVisible();
+    await expect(page.getByText("Màu thanh điều hướng")).toBeVisible();
 
     // Select "Xanh đậm" (navy).
     await page.getByTestId("sidebar-swatch-navy").click();

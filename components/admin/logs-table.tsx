@@ -8,6 +8,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatAuditSentence } from "@/lib/audit-display";
+import { BUSINESS_TIME_ZONE } from "@/lib/business-date";
 import type { AuditLogRow } from "@/lib/services/audit-logs";
 
 /**
@@ -47,7 +48,7 @@ export function LogsTable({ rows }: { rows: AuditLogRow[] }) {
               className="border-b border-border/65 transition-colors last:border-0 hover:bg-[var(--hrp-selected-bg)]"
             >
               <td className="px-3 py-2 font-mono text-xs">
-                {formatDateTime(row.createdAt)}
+                {formatAuditLogDateTime(row.createdAt)}
               </td>
               <td className="px-3 py-2">
                 <div className="flex flex-col">
@@ -96,8 +97,9 @@ export function LogsTable({ rows }: { rows: AuditLogRow[] }) {
   );
 }
 
-function formatDateTime(value: string): string {
+export function formatAuditLogDateTime(value: string): string {
   return new Date(value).toLocaleString("vi-VN", {
+    timeZone: BUSINESS_TIME_ZONE,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

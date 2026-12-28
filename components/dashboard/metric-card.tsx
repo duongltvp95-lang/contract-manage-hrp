@@ -24,13 +24,13 @@ const TONE_STYLES: Record<
   },
   warning: {
     card: "border border-amber-500/35 bg-gradient-to-br from-amber-500/[0.05] via-card to-card shadow-hrp-card hover:shadow-hrp-card-hover hover:-translate-y-0.5 transition-all duration-200 rounded-[18px]",
-    iconWrap: "bg-amber-500/12 text-amber-700 dark:text-amber-400 border border-amber-500/25",
-    badge: "text-amber-800 bg-amber-500/12 dark:text-amber-300 border border-amber-500/30",
+    iconWrap: "bg-amber-500/[0.12] text-amber-700 dark:text-amber-400 border border-amber-500/25",
+    badge: "text-amber-800 bg-amber-500/[0.12] dark:text-amber-300 border border-amber-500/30",
   },
   danger: {
     card: "border border-rose-500/35 bg-gradient-to-br from-rose-500/[0.05] via-card to-card shadow-hrp-card hover:shadow-hrp-card-hover hover:-translate-y-0.5 transition-all duration-200 rounded-[18px]",
-    iconWrap: "bg-rose-500/12 text-rose-700 dark:text-rose-400 border border-rose-500/25",
-    badge: "text-rose-800 bg-rose-500/12 dark:text-rose-300 border border-rose-500/30",
+    iconWrap: "bg-rose-500/[0.12] text-rose-700 dark:text-rose-400 border border-rose-500/25",
+    badge: "text-rose-800 bg-rose-500/[0.12] dark:text-rose-300 border border-rose-500/30",
   },
 };
 

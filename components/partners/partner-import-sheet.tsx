@@ -300,7 +300,7 @@ export function PartnerImportSheet() {
         <Button
           variant="outline"
           data-testid="partner-import-button"
-          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-sm hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
         >
           <FileSpreadsheet className="mr-1.5 h-4 w-4" />
           Nhập từ Excel

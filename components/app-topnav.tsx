@@ -234,7 +234,7 @@ export function AppTopNav({
                 variant="ghost"
                 size="icon"
                 aria-label="Mở menu điều hướng"
-                className="h-9 w-9 rounded-full md:hidden"
+                className="h-9 w-9 rounded-full hover:bg-[hsl(var(--sidebar-accent))] hover:text-[var(--hrp-nav-ink)] md:hidden"
               >
                 <Menu className="h-5 w-5" />
               </Button>
@@ -321,7 +321,7 @@ export function AppTopNav({
                     "inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13.5px] whitespace-nowrap transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isActive
                       ? "bg-primary font-semibold text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))]"
-                      : "font-medium text-[hsl(var(--sidebar-foreground)/0.75)] hover:bg-[var(--hrp-surface-muted)] hover:text-[var(--hrp-nav-ink)]",
+                      : "font-medium text-[hsl(var(--sidebar-foreground)/0.75)] hover:bg-[hsl(var(--sidebar-accent))] hover:text-[var(--hrp-nav-ink)]",
                   )}
                 >
                   <item.icon className="h-4 w-4 shrink-0" />
@@ -352,7 +352,7 @@ export function AppTopNav({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex h-9 max-w-[185px] items-center gap-2 rounded-full border border-border/80 bg-card px-3 text-[13px] font-medium text-[var(--hrp-navy)] shadow-2xs transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex h-9 max-w-[185px] items-center gap-2 rounded-full border border-border/80 bg-card px-3 text-[13px] font-medium text-[var(--hrp-navy)] shadow-sm transition-colors hover:border-primary/40 hover:bg-[var(--hrp-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <User2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span data-testid="sidebar-account" className="truncate">

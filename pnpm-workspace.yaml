@@ -5,3 +5,5 @@ overrides:
   exceljs>unzipper: 0.12.5
   minimatch@<6: file:./packages/minimatch-compat
   glob@<14: file:./packages/glob-compat
+  semver@>=6.0.0 <6.3.2: 6.3.2
+  semver@>=7.0.0 <7.8.6: 7.8.6

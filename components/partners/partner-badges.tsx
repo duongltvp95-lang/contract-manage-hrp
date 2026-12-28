@@ -16,7 +16,7 @@ export function PartnerStatusBadge({ status }: { status: PartnerStatus }) {
       data-testid={`partner-status-${status}`}
       className={
         active
-          ? "gap-1.5 rounded-full border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-300"
+          ? "gap-1.5 rounded-full border-emerald-500/30 bg-emerald-500/[0.12] px-2.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-300"
           : "gap-1.5 rounded-full border-border bg-muted px-2.5 py-0.5 font-medium text-muted-foreground"
       }
     >
@@ -55,7 +55,7 @@ export function CompanyBadges({ companies }: { companies: string[] }) {
     <Badge
       variant="secondary"
       data-testid="partner-company-badge"
-      className="rounded-full border border-sky-500/30 bg-sky-500/12 px-2.5 py-0.5 text-xs font-medium text-sky-800 dark:text-sky-300"
+      className="rounded-full border border-sky-500/30 bg-sky-500/[0.12] px-2.5 py-0.5 text-xs font-medium text-sky-800 dark:text-sky-300"
     >
       {joined}
     </Badge>

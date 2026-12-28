@@ -39,7 +39,7 @@ export function LogsExportButton({
           asChild
           variant="outline"
           data-testid="logs-export-txt"
-          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-sm hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
         >
           <a
             href={`/api/admin/logs/export?${queryPrefix}format=txt`}
@@ -54,7 +54,7 @@ export function LogsExportButton({
           asChild
           variant="outline"
           data-testid="logs-export-xlsx"
-          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-2xs hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
+          className="h-9 rounded-full border-border bg-card px-4 text-xs font-medium text-[var(--hrp-navy)] shadow-sm hover:border-primary hover:bg-[var(--hrp-surface-muted)]"
         >
           <a
             href={`/api/admin/logs/export?${queryPrefix}format=xlsx`}

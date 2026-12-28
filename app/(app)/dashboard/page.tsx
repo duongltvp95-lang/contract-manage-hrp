@@ -2,10 +2,8 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowUpRight,
-  Building2,
   Clock,
   FileText,
-  LayoutDashboard,
   Plus,
   Sparkles,
 } from "lucide-react";
@@ -115,7 +113,7 @@ async function DashboardMetricsSection({
           tone="danger"
           icon={<AlertCircle className="h-4 w-4" />}
         />
-        <Suspense fallback={<Skeleton className="h-[7.5rem] rounded-xl" />}>
+        <Suspense fallback={<Skeleton className="h-[7.5rem] rounded-[18px]" />}>
           <UndatedMetricCard undatedPromise={undatedPromise} />
         </Suspense>
       </div>
@@ -212,26 +210,6 @@ async function DashboardContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border bg-[var(--hrp-surface-muted)] p-1">
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-[0_6px_16px_-6px_hsl(var(--primary))]">
-              <LayoutDashboard className="h-3.5 w-3.5" />
-              Không gian làm việc
-            </span>
-            <Link
-              href="/contracts"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-[var(--hrp-navy)]"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Hợp đồng
-            </Link>
-            <Link
-              href="/partners"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-[var(--hrp-navy)]"
-            >
-              <Building2 className="h-3.5 w-3.5" />
-              Đối tác
-            </Link>
-          </div>
           <Button
             asChild
             className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_-10px_hsl(var(--primary))] hover:bg-[var(--hrp-primary-hover)]"
@@ -321,7 +299,7 @@ async function DashboardContent() {
           <div className="flex items-center gap-3 min-w-0">
             <span
               aria-hidden="true"
-              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-400"
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-amber-500/[0.12] border border-amber-500/25 text-amber-700 dark:text-amber-400"
             >
               <Clock className="h-4 w-4" />
             </span>
@@ -357,7 +335,7 @@ async function DashboardContent() {
           <div className="flex items-start gap-3 min-w-0">
             <span
               aria-hidden="true"
-              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-400 mt-0.5"
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-amber-500/[0.12] border border-amber-500/25 text-amber-700 dark:text-amber-400 mt-0.5"
             >
               <AlertTriangle className="h-4 w-4" />
             </span>

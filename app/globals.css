@@ -187,12 +187,16 @@
      Scoped to authenticated app routes via [data-ui-surface="hrp-internal"]
      so /login and /auth/* remain completely unchanged.
      --------------------------------------------------------------------------- */
-  html:has([data-ui-surface="hrp-internal"]) {
+  html:has([data-ui-surface="hrp-internal"]):not([data-background]) {
     background-color: #fff5ec;
   }
 
-  html.dark:has([data-ui-surface="hrp-internal"]) {
+  html.dark:has([data-ui-surface="hrp-internal"]):not([data-background]) {
     background-color: hsl(20 14% 9%);
+  }
+
+  html[data-background]:has([data-ui-surface="hrp-internal"]) {
+    background-color: hsl(var(--background));
   }
 
   body:has([data-ui-surface="hrp-internal"]) {
